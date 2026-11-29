@@ -1,0 +1,9 @@
+# Configuração mínima do Prometheus para ler as métricas do PrintFlow
+# via textfile collector do node_exporter (porta 9100) ou do windows_exporter (porta 9182).
+global:
+  scrape_interval: 5s
+
+scrape_configs:
+  - job_name: printflow
+    static_configs:
+      - targets: ["localhost:9100"]   # troque para localhost:9182 se usar o windows_exporter

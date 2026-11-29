@@ -1,0 +1,6 @@
+build/
+build-gui/
+autoteste_gui.txt
+*.prom
+*.prom.tmp
+*.log
