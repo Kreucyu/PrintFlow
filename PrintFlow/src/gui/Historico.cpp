@@ -11,12 +11,17 @@ void Historico::registrar(const PacoteDeEstado& pacote) {
         listaDeEventos.clear();
         utilizacoes.clear();
         perdidos = 0;
+        descartados = 0;
     }
 
     // ----- Eventos (para as páginas de eventos e os detalhes) ----------------------
     for (const Evento& evento : pacote.eventosNovos) listaDeEventos.push_back(evento);
-    while (listaDeEventos.size() > MAXIMO_DE_EVENTOS) listaDeEventos.pop_front();
+    while (listaDeEventos.size() > MAXIMO_DE_EVENTOS) {
+        listaDeEventos.pop_front();
+        descartados++;
+    }
     perdidos += pacote.eventosPerdidos;
+    descartados += pacote.eventosDescartados;
 
     // ----- Amostras: só enquanto a simulação roda (depois o tempo "para") ----------
     if (pacote.simulacaoEncerrada) return;

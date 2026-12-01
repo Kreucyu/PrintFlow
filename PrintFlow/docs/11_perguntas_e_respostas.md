@@ -229,7 +229,9 @@ o que serve para investigar um caso. A métrica é um **número agregado** ("42 
 serve para ver tendências, comparar e alertar. No PrintFlow os contadores são **derivados** dos eventos.
 
 **43. Como o sistema encerra sem deixar threads presas?**
-`PrintFlow::encerrar` segue uma ordem: cancela processos e acorda quem está esperando vaga (UP extra em
-`vagas`) → acorda o escalonador (UP em `trabalhosProntos` e notify em `cvImpressoraLivre`) → para o
-verificador → interrompe as impressoras (trabalhos voltam para a fila) → join em todas. O cenário 14
-prova isso com threads bloqueadas de 6 formas diferentes.
+`PrintFlow::encerrar` segue uma ordem: cancela processos e acorda quem está esperando vaga (um UP em `vagas`
+por produtor, que não devolve a permissão; por isso não sobra nenhuma) → acorda o escalonador (UP em
+`trabalhosProntos` e notify em `cvImpressoraLivre`) → para o verificador → interrompe as impressoras
+(trabalhos voltam para a fila), faz join em todas e espera as remoções em andamento. O cenário 14 testa
+threads bloqueadas de 6 formas diferentes. Os cenários 17 a 20 forçam os momentos mais delicados e conferem
+o valor do semáforo.

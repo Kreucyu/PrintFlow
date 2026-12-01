@@ -104,7 +104,9 @@ envios usasse `sleep` em vez de `cv.wait_for`, o encerramento ficaria lento (nã
 | `cvConclusao` | acorda quem espera conclusões (testes) |
 | `proximoId` | gerador de ids (dentro da região crítica) |
 | `ocupacao`, `picoDaFila`, `picoDeOcupacao` | medidores |
-| `encerrando`, `produtoresAguardandoVaga` (atômicos) | encerramento sem threads presas |
+| `encerrando` (atômico, só muda com `mutexFila`) | o "corte": depois dele nada novo entra na fila |
+| `produtoresAguardandoVaga`, `sinaisEmitidos`, `permissoesBaixadas` | acordam cada produtor sem sobrar permissão em `vagas` (doc 05) |
+| `ganchoDeTeste` | vazio fora dos testes; permite que os cenários 17, 18 e 22 parem uma thread num ponto exato |
 
 **4-6. Métodos**
 
@@ -117,7 +119,8 @@ envios usasse `sleep` em vez de `cv.wait_for`, o encerramento ficaria lento (nã
 | `devolverTrabalho(t, motivo)` | IMPRIMINDO → PRONTO (volta na ordem de chegada) e UP(`trabalhosProntos`); ou → DLQ e UP(`vagas`) | thread da **Impressora**; Escalonador (caso defensivo) |
 | `reenviarDaDLQ(id)` | DLQ → fila (se houver vaga) | interface (`reenviar`) |
 | `aguardarConcluidos(n, limite)` | espera com variável de condição | testes |
-| `encerrar()` | acorda quem estiver em algum semáforo | `PrintFlow::encerrar` |
+| `esperarVaga()` (privado) | registra o produtor e espera; se houve corte, pega o seu sinal e dá baixa | `enviarTrabalho` |
+| `encerrar()` | faz o corte e acorda quem estiver em algum semáforo | `PrintFlow::encerrar` |
 | `foto()` | cópia de tudo para a interface | `PrintFlow::foto` |
 
 **7. Dependem dela:** Processo, Escalonador, Impressora, PrintFlow.
@@ -131,7 +134,11 @@ impressora (sem spooling), não haveria FIFO global nem como devolver trabalhos 
 * trocar `inserirNaOrdemDeChegada` por `push_back` → um trabalho interrompido iria para o **fim** da
   fila, ultrapassado por trabalhos mais novos (quebra o FIFO por chegada);
 * devolver a vaga (`vagas.release`) ao **retirar** da fila em vez de ao concluir → a capacidade deixa de
-  limitar o spool e a volta de um trabalho interrompido poderia não ter vaga (ver doc 01, conflito 1).
+  limitar o spool e a volta de um trabalho interrompido poderia não ter vaga (ver doc 01, conflito 1);
+* verificar `encerrando` **fora** do `lock_guard` da inserção → um trabalho pode entrar depois do corte
+  (cenário 18, parte B);
+* fazer um produtor contado no corte **devolver** a permissão dele → sobram permissões em `vagas`
+  (cenário 17).
 
 **10. Conceitos:** spooling, buffer, região crítica, exclusão mútua, semáforos contadores (vazio/cheio),
 produtor-consumidor, cliente-servidor, backpressure.
@@ -198,7 +205,8 @@ interrupções e devolver o resultado ao Spooler.
 |---|---|---|
 | `executar()` | **corpo da thread**: espera trabalho → imprime página por página (`wait_until`) → entrega ao Spooler (fora da trava) → avisa que ficou livre | a própria thread |
 | `atribuirTrabalho(t)` | aceita o trabalho se DISPONIVEL e acorda a thread | Escalonador (com o registro travado) |
-| `solicitarEncerramento(motivo)` | ENCERRANDO; se o motivo não for NENHUM, pede interrupção | GerenciadorImpressoras (remoção / encerramento) |
+| `solicitarEncerramento(motivo)` | ENCERRANDO; se o motivo não for NENHUM, pede interrupção (se já houver uma pendente, o **primeiro** motivo vale) | GerenciadorImpressoras (remoção / encerramento) |
+| `aguardarTermino()` | `join`; devolve `ResultadoDaSaida` (sem trabalho, concluído ou interrompido, e o motivo) | quem removeu a impressora **ou** `encerrarImpressoras` |
 | `registrarFalha(motivo)` | COM_FALHA e pede interrupção | GerenciadorImpressoras (falha de impressora ou worker OFFLINE) |
 | `reparar()` | COM_FALHA → DISPONIVEL | GerenciadorImpressoras |
 | `definirComunicacao(ok)` | liga/desliga a confirmação de páginas | GerenciadorImpressoras (falha/recuperação de worker) |
@@ -250,7 +258,8 @@ ciclo de vida das threads das impressoras, falhas e recuperações.
 
 **2-3. Atributos:** `workers` (lista; cada um é dono das suas impressoras), `mutexRegistro` (protege tudo),
 `cvImpressoraLivre` (onde o Escalonador dorme), `proximoIdWorker`, `proximoIdImpressora`,
-`despachoParado` e `impressorasEncerradas` (encerramento).
+`despachoParado` e `impressorasEncerradas` (encerramento), `remocoesEmAndamento`, `emRemocaoGraciosa` e
+`cvRemocoes` (o encerramento espera as remoções em andamento).
 
 **4-6. Métodos**
 
@@ -265,7 +274,9 @@ ciclo de vida das threads das impressoras, falhas e recuperações.
 | `impressorasLivres(trava)` | lista as DISPONIVEL de workers ONLINE | Escalonador |
 | `lerSaudeDosWorkers`, `registrarHeartbeat`, `mudarEstadoDoWorker` | API do heartbeat; `mudarEstado` aplica as consequências (OFFLINE interrompe, ONLINE repara) | VerificadorDeSaude |
 | `avisarQueImpressoraFicouLivre()` | trava e `notify` (evita aviso perdido) | thread da Impressora (pela função recebida) |
-| `pararDespacho()`, `encerrarImpressoras()` | encerramento | PrintFlow |
+| `primeiroWorkerOuNovo()` | devolve o primeiro worker ou cria um, sem duplicar com chamadas simultâneas | PrintFlow |
+| `pararDespacho()` | acorda o Escalonador para ele terminar | PrintFlow |
+| `encerrarImpressoras()` | interrompe todas as impressoras, faz join das registradas e espera as remoções em andamento | PrintFlow |
 
 **7. Dependem dela:** Escalonador, VerificadorDeSaude, PrintFlow.
 
@@ -321,10 +332,13 @@ deixar thread presa**. É a única classe que a interface e os testes usam.
 
 **2-3. Atributos:** `config` (cópia), `relogioSimulado`, `monitor`, `spoolerCentral`, `gerenciador`,
 `escalonador`, `verificador` (**a ordem de declaração é a ordem de construção**), `processos` +
-`mutexProcessos`, flags de ciclo de vida e a thread opcional de exportação.
+`mutexProcessos`, a `fase` do ciclo de vida (com `mutexCicloDeVida` e `cvCicloDeVida`) e a thread opcional
+de exportação.
 
-**4-6. Métodos:** `iniciar()`, `encerrar()` (ordem: processos → spooler → verificador → escalonador →
-impressoras → exportação), `criarProcesso`, os repasses para o gerenciador, `foto()`, `metricas()`,
+**4-6. Métodos:** `iniciar()` (devolve `false` com o motivo se o log ou o Prometheus falhar),
+`podeIniciar()` (confere a configuração sem criar nada), `encerrar()` (ordem: processos → spooler →
+verificador → escalonador → impressoras → exportação; chamadas simultâneas esperam a primeira terminar),
+`criarProcesso`, os repasses para o gerenciador, `foto()`, `metricas()`,
 `textoPrometheus()`, `exportarPrometheus()`. Chamados pela `InterfaceTerminal` e pelos `Cenarios`.
 
 **7. Dependem dela:** InterfaceTerminal, Cenarios, main.
@@ -350,7 +364,7 @@ mas o desligamento fica confuso. Esquecer `spoolerCentral.encerrar()` deixa prod
 
 **4-6. Métodos:** `registrar(tipo, origem, mensagem)` (todos chamam), `contarPaginaImpressa()` (impressoras),
 `contagem`, `todasAsContagens`, `eventosRecentes` (painel/métricas), `definirAtivo`, `definirOuvinte`,
-`abrirArquivoDeLog` (interface/PrintFlow).
+`abrirArquivoDeLog` e `falhasDeGravacaoNoLog` (interface/PrintFlow).
 
 **7. Dependem dela:** todos os componentes (registram eventos). Ela não depende de ninguém.
 
@@ -377,6 +391,12 @@ Todos os parâmetros (capacidade, limites, heartbeat, relógio). Ninguém altera
 não precisa de trava. **Se alterar** um valor padrão, muda o comportamento do modo interativo (os testes
 usam a sua própria configuração).
 
+### Validacao — `src/nucleo/Validacao.hpp` (e `src/interface/LeituraDeNumeros.hpp`)
+`Validacao` tem os limites e as regras das entradas (funções **puras** que devolvem "" ou a mensagem de
+erro). O núcleo, a CLI e a GUI usam as mesmas. `LeituraDeNumeros` converte o texto digitado sem aceitar
+`1.5` como inteiro, `10abc`, `nan` ou `inf`. A tabela de limites está no doc 06. **Se removida:** cada
+interface teria as suas próprias regras, e um `NaN` poderia chegar ao relógio (comportamento indefinido).
+
 ### Relatorio — `src/monitoramento/Relatorio.hpp`
 `calcularResumo(concluidos)`: espera média, retorno médio, tempo total. Função **pura**, usada pelo painel,
 pelas métricas e pelos testes. **Conceito:** métricas de escalonamento (turnaround).
@@ -396,7 +416,8 @@ dos dois mexe em fila, semáforo ou thread. **Se removidos:** o sistema funciona
 isso, porque usam o `PrintFlow` sem a interface).
 
 ### Cenarios — `src/testes/Cenarios.hpp/.cpp`
-16 cenários reproduzíveis, cada um com um `PrintFlow` novo e verificações ✔/✘. Ver doc 08.
+25 cenários com verificações ✔/✘, cada um com objetos novos (um `PrintFlow` inteiro ou só as peças
+necessárias, como um `Spooler` isolado). Ver doc 08.
 `cenarios::informacoes()` devolve a lista (número, título, conceitos) usada pela página Testes da GUI.
 
 ### Demonstracao — `src/interface/Demonstracao.hpp`

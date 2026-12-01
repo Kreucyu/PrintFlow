@@ -35,9 +35,16 @@ public:
     }
 
     // Converte uma DURAÇÃO simulada em duração real (para sleep/wait_for).
+    // Converter um double enorme (ou NaN) para o inteiro do steady_clock seria
+    // comportamento indefinido. As entradas já são validadas (Validacao.hpp);
+    // este limite de 1 ano real é só a última proteção. Negativo e NaN viram 0.
     std::chrono::steady_clock::duration paraDuracaoReal(double segundosSimulados) const {
-        std::chrono::duration<double, std::milli> ms(segundosSimulados * msPorSegundoSimulado);
-        return std::chrono::duration_cast<std::chrono::steady_clock::duration>(ms);
+        constexpr double MAXIMO_EM_MS = 365.0 * 24.0 * 60.0 * 60.0 * 1000.0;
+        double ms = segundosSimulados * msPorSegundoSimulado;
+        if (!(ms > 0.0)) ms = 0.0;  // a negação também captura NaN
+        if (ms > MAXIMO_EM_MS) ms = MAXIMO_EM_MS;
+        return std::chrono::duration_cast<std::chrono::steady_clock::duration>(
+            std::chrono::duration<double, std::milli>(ms));
     }
 
     // Converte um INSTANTE simulado (ex.: "t = 12,5 s") no instante real

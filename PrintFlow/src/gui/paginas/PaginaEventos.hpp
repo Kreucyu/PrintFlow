@@ -37,5 +37,6 @@ private:
     long long ultimaSequenciaMostrada = -1;
     int simulacaoMostrada = 0;
     size_t totalDeEventos = 0;
-    long long perdidos = 0;
+    long long perdidos = 0;     // pelo núcleo
+    long long descartados = 0;  // pela GUI
 };

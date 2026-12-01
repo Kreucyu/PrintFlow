@@ -48,6 +48,7 @@ struct PacoteDeEstado {
     Metricas metricas;                 // calcularMetricas(foto): a MESMA função da CLI
     std::vector<Evento> eventosNovos;  // eventos desde o pacote anterior
     long long eventosPerdidos = 0;     // eventos que o núcleo já tinha descartado (lacuna)
+    long long eventosDescartados = 0;  // eventos que o COLETOR descartou (a GUI não deu conta)
 };
 using PacotePtr = std::shared_ptr<const PacoteDeEstado>;
 

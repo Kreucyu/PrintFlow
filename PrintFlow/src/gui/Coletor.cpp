@@ -2,10 +2,6 @@
 
 #include <QTimer>
 
-namespace {
-const size_t MAXIMO_DE_EVENTOS_ACUMULADOS = 5000;
-}
-
 Coletor::Coletor(int intervalo, std::atomic<bool>& ocupada) : intervaloMs(intervalo), guiOcupada(ocupada) {}
 
 void Coletor::iniciar() {
@@ -23,6 +19,7 @@ void Coletor::definirSimulacao(SimulacaoPtr nova) {
     ultimaSequencia = 0;  // cada simulação tem o seu próprio Monitoramento (começa em 1)
     eventosAcumulados.clear();
     perdidosAcumulados = 0;
+    descartadosAcumulados = 0;
     coletar();  // mostra a nova simulação imediatamente
 }
 
@@ -45,7 +42,7 @@ void Coletor::coletar() {
         if (eventosAcumulados.size() > MAXIMO_DE_EVENTOS_ACUMULADOS) {
             size_t excesso = eventosAcumulados.size() - MAXIMO_DE_EVENTOS_ACUMULADOS;
             eventosAcumulados.erase(eventosAcumulados.begin(), eventosAcumulados.begin() + static_cast<long long>(excesso));
-            perdidosAcumulados += static_cast<long long>(excesso);
+            descartadosAcumulados += static_cast<long long>(excesso);
         }
     }
 
@@ -61,8 +58,10 @@ void Coletor::coletar() {
     pacote->metricas = calcularMetricas(pacote->foto);
     pacote->eventosNovos = std::move(eventosAcumulados);
     pacote->eventosPerdidos = perdidosAcumulados;
+    pacote->eventosDescartados = descartadosAcumulados;
     eventosAcumulados.clear();
     perdidosAcumulados = 0;
+    descartadosAcumulados = 0;
 
     guiOcupada.store(true);  // a GUI devolve para false quando terminar de desenhar
     emit estadoAtualizado(std::move(pacote));

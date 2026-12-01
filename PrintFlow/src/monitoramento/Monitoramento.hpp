@@ -102,6 +102,9 @@ public:
     void definirAtivo(bool ativo);
     bool estaAtivo() const;
     bool abrirArquivoDeLog(const std::string& caminho);
+    // Quantos eventos não puderam ser gravados no arquivo de log (ex.: disco
+    // cheio). Eles continuam no histórico em memória e nos contadores.
+    long long falhasDeGravacaoNoLog() const;
 
     // Observer: a função recebida é chamada a cada novo evento.
     // ATENÇÃO: ela roda com o mutex do Monitoramento travado, então NÃO pode
@@ -117,6 +120,7 @@ private:
     std::map<TipoEvento, long long> contagens;
     long long proximaSequencia = 1;
     std::ofstream arquivoDeLog;
+    long long falhasDoLog = 0;
     std::function<void(const Evento&)> ouvinte;
 
     std::atomic<bool> ativo;

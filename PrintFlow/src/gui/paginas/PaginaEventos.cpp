@@ -89,6 +89,7 @@ void PaginaEventos::aplicarFiltro() {
     lista->reaplicarFiltro();
     QString texto = QString("%1 evento(s) guardados · %2 visíveis com os filtros").arg(totalDeEventos).arg(lista->quantidadeDeLinhas());
     if (perdidos > 0) texto += QString(" · %1 evento(s) antigos já descartados pelo núcleo").arg(perdidos);
+    if (descartados > 0) texto += QString(" · %1 evento(s) antigos descartados pela GUI").arg(descartados);
     contador->setText(texto);
 }
 
@@ -100,6 +101,7 @@ void PaginaEventos::atualizar(const PacoteDeEstado&, const Historico& historico)
     ultimaSequenciaMostrada = ultimaSequencia;
     totalDeEventos = eventos.size();
     perdidos = historico.eventosPerdidos();
+    descartados = historico.eventosDescartados();
 
     std::vector<LinhaDaTabela> linhas;
     linhas.reserve(eventos.size());

@@ -1,10 +1,37 @@
 #include "nucleo/Spooler.hpp"
 
 #include <algorithm>
+#include <chrono>
 
 #include "monitoramento/Monitoramento.hpp"
 #include "nucleo/Escalonador.hpp"
 #include "nucleo/Formatacao.hpp"
+
+namespace {
+
+// Tempo REAL entre as tentativas de um produtor contado no corte (esperarVaga).
+constexpr std::chrono::milliseconds INTERVALO_DE_RECHECAGEM{50};
+
+// Vaga reservada que ainda não pertence a um trabalho (RAII). Se quem reservou
+// desistir, ou se uma exceção acontecer no meio do caminho, a vaga é devolvida.
+class VagaReservada {
+public:
+    explicit VagaReservada(std::counting_semaphore<>& semaforo) : vagas(&semaforo) {}
+    ~VagaReservada() { devolver(); }
+    VagaReservada(const VagaReservada&) = delete;
+    VagaReservada& operator=(const VagaReservada&) = delete;
+
+    void devolver() {  // UP(vagas)
+        if (vagas != nullptr) vagas->release();
+        vagas = nullptr;
+    }
+    void entregarAoTrabalho() { vagas = nullptr; }  // agora a vaga é do trabalho
+
+private:
+    std::counting_semaphore<>* vagas;
+};
+
+}  // namespace
 
 Spooler::Spooler(const Configuracao& config, const Relogio& relogio, Monitoramento& monitor)
     : config(config),
@@ -19,11 +46,13 @@ Spooler::Spooler(const Configuracao& config, const Relogio& relogio, Monitoramen
 std::optional<int> Spooler::enviarTrabalho(int idProcesso, const std::string& nomeProcesso,
                                            const std::string& nomeArquivo, int paginas) {
     if (paginas <= 0) return std::nullopt;
-    if (encerrando) {
+    const auto recusarPorEncerramento = [&]() -> std::optional<int> {
         monitor.registrar(TipoEvento::TRABALHO_REJEITADO, nomeProcesso,
                           "'" + nomeArquivo + "' recusado: o sistema está sendo encerrado");
         return std::nullopt;
-    }
+    };
+    if (encerrando) return recusarPorEncerramento();
+    passarPeloPonto(PontoDeTeste::ANTES_DE_RESERVAR);
 
     // ===== PASSO 1 — DOWN(vagas): reservar um lugar no spool =================
     if (!vagas.try_acquire()) {
@@ -32,17 +61,10 @@ std::optional<int> Spooler::enviarTrabalho(int idProcesso, const std::string& no
         monitor.registrar(TipoEvento::FILA_CHEIA, nomeProcesso,
                           "spool cheio (" + std::to_string(config.capacidadeDoSpool) +
                               " trabalhos): '" + nomeArquivo + "' aguardando vaga");
-        bool conseguiuVaga = false;
-        if (config.esperaMaximaPorVaga > 0) {
-            // O contador permite que o encerramento saiba quantos produtores
-            // estão presos aqui e acorde todos (ver Spooler::encerrar).
-            produtoresAguardandoVaga++;
-            if (!encerrando) {
-                conseguiuVaga = vagas.try_acquire_for(relogio.paraDuracaoReal(config.esperaMaximaPorVaga));
-            }
-            produtoresAguardandoVaga--;
-        }
-        if (!conseguiuVaga) {
+        const EsperaPorVaga espera =
+            config.esperaMaximaPorVaga > 0 ? esperarVaga() : EsperaPorVaga::TEMPO_ESGOTADO;
+        if (espera == EsperaPorVaga::ENCERRANDO) return recusarPorEncerramento();
+        if (espera == EsperaPorVaga::TEMPO_ESGOTADO) {
             // Rejeição CONTROLADA: registrada em log/métrica e informada ao
             // processo pelo retorno. Nenhum trabalho some em silêncio.
             std::string detalhe = config.esperaMaximaPorVaga > 0
@@ -53,35 +75,44 @@ std::optional<int> Spooler::enviarTrabalho(int idProcesso, const std::string& no
             return std::nullopt;
         }
     }
-    if (encerrando) {
-        // Fomos acordados pelo encerramento: devolve a vaga e desiste.
-        vagas.release();
-        monitor.registrar(TipoEvento::TRABALHO_REJEITADO, nomeProcesso,
-                          "'" + nomeArquivo + "' recusado: o sistema está sendo encerrado");
-        return std::nullopt;
-    }
+    VagaReservada vaga(vagas);
+    passarPeloPonto(PontoDeTeste::VAGA_RESERVADA);
 
     // ===== PASSO 2 — REGIÃO CRÍTICA: inserir no fim da fila ===================
+    // A checagem de 'encerrando' e a inserção ficam na MESMA região crítica que
+    // o corte do encerramento usa: ou o trabalho entra antes do corte, ou não entra.
     TrabalhoImpressao novo;
     size_t posicao = 0;
+    bool aceito = false;
     {
         std::lock_guard<std::mutex> trava(mutexFila);
-        novo.id = proximoId++;
-        novo.idProcesso = idProcesso;
-        novo.nomeProcesso = nomeProcesso;
-        novo.nomeArquivo = nomeArquivo;
-        novo.totalPaginas = paginas;
-        novo.paginasRestantes = paginas;
-        novo.estado = EstadoTrabalho::PRONTO;
-        novo.chegada = relogio.agora();
-        novo.entrouNaFilaEm = novo.chegada;
+        if (!encerrando) {
+            novo.id = proximoId;
+            novo.idProcesso = idProcesso;
+            novo.nomeProcesso = nomeProcesso;
+            novo.nomeArquivo = nomeArquivo;
+            novo.totalPaginas = paginas;
+            novo.paginasRestantes = paginas;
+            novo.estado = EstadoTrabalho::PRONTO;
+            novo.chegada = relogio.agora();
+            novo.entrouNaFilaEm = novo.chegada;
 
-        fila.push_back(novo);  // FIFO: entra no FIM da fila
-        ocupacao++;
-        posicao = fila.size();
-        picoDaFila = std::max(picoDaFila, static_cast<int>(fila.size()));
-        picoDeOcupacao = std::max(picoDeOcupacao, ocupacao);
+            fila.push_back(novo);  // FIFO: entra no FIM da fila
+            vaga.entregarAoTrabalho();
+            proximoId++;
+            ocupacao++;
+            posicao = fila.size();
+            picoDaFila = std::max(picoDaFila, static_cast<int>(fila.size()));
+            picoDeOcupacao = std::max(picoDeOcupacao, ocupacao);
+            aceito = true;
+        }
     }  // <- mutex liberado aqui
+    if (!aceito) {
+        // Devolve a vaga ANTES de registrar o evento: um produtor contado no
+        // corte pode estar esperando justamente por ela.
+        vaga.devolver();
+        return recusarPorEncerramento();
+    }
 
     monitor.registrar(TipoEvento::TRABALHO_RECEBIDO, nomeDoTrabalho(novo.id),
                       "'" + nomeArquivo + "' (" + std::to_string(paginas) + " pág) de " +
@@ -90,6 +121,39 @@ std::optional<int> Spooler::enviarTrabalho(int idProcesso, const std::string& no
     // ===== PASSO 3 — UP(trabalhosProntos): avisa o escalonador ================
     trabalhosProntos.release();
     return novo.id;
+}
+
+Spooler::EsperaPorVaga Spooler::esperarVaga() {
+    {
+        std::lock_guard<std::mutex> trava(mutexFila);
+        if (encerrando) return EsperaPorVaga::ENCERRANDO;  // depois do corte ninguém mais espera
+        produtoresAguardandoVaga++;                        // se houver corte, haverá um sinal para nós
+    }
+    passarPeloPonto(PontoDeTeste::REGISTRADO);
+    bool obteve = vagas.try_acquire_for(relogio.paraDuracaoReal(config.esperaMaximaPorVaga));
+    passarPeloPonto(PontoDeTeste::ESPERA_TERMINOU);
+    {
+        std::lock_guard<std::mutex> trava(mutexFila);
+        if (!encerrando) {  // caso normal: saímos do registro antes de qualquer corte
+            produtoresAguardandoVaga--;
+            return obteve ? EsperaPorVaga::CONSEGUIU : EsperaPorVaga::TEMPO_ESGOTADO;
+        }
+    }
+
+    // Fomos contados no corte, então encerrar() fez um UP por nossa causa.
+    // Pegamos exatamente UMA permissão e não a devolvemos: é isso que impede
+    // que sobrem permissões. Se a nossa espera acabou sem vaga, o sinal pode
+    // estar por um instante com outra chamada, que não consegue mais inserir e
+    // vai devolvê-lo. Tentar de novo em intervalos curtos (em vez de um
+    // acquire() sem limite) também evita depender de um único aviso.
+    while (!obteve) obteve = vagas.try_acquire_for(INTERVALO_DE_RECHECAGEM);
+    passarPeloPonto(PontoDeTeste::PERMISSAO_OBTIDA);
+    {
+        std::lock_guard<std::mutex> trava(mutexFila);
+        produtoresAguardandoVaga--;
+        permissoesBaixadas++;
+    }
+    return EsperaPorVaga::ENCERRANDO;
 }
 
 // -----------------------------------------------------------------------------
@@ -203,27 +267,37 @@ bool Spooler::reenviarDaDLQ(int idTrabalho, std::string& erro) {
         erro = "o sistema está sendo encerrado";
         return false;
     }
+    passarPeloPonto(PontoDeTeste::ANTES_DE_RESERVAR);
     // Voltar ao spool ocupa uma vaga, como qualquer trabalho que entra.
     // Não esperamos: a interface não pode ficar travada.
     if (!vagas.try_acquire()) {
         erro = "spool cheio; tente de novo quando abrir vaga";
         return false;
     }
+    VagaReservada vaga(vagas);
+    passarPeloPonto(PontoDeTeste::VAGA_RESERVADA);
+
+    bool encerrou = false;
     bool encontrado = false;
     int paginasRestantes = 0;
     {
         std::lock_guard<std::mutex> trava(mutexFila);
-        auto item = std::find_if(dlq.begin(), dlq.end(),
-                                 [&](const TrabalhoImpressao& t) { return t.id == idTrabalho; });
+        encerrou = encerrando;  // mesma região crítica do corte (ver enviarTrabalho)
+        auto item = encerrou ? dlq.end()
+                             : std::find_if(dlq.begin(), dlq.end(),
+                                            [&](const TrabalhoImpressao& t) { return t.id == idTrabalho; });
         if (item != dlq.end()) {
-            TrabalhoImpressao trabalho = std::move(*item);
-            dlq.erase(item);
+            // Insere uma CÓPIA e só depois apaga o original: se faltar memória
+            // na inserção, o trabalho continua na DLQ em vez de se perder.
+            TrabalhoImpressao trabalho = *item;
             trabalho.falhas = 0;  // nova chance completa
             trabalho.estado = EstadoTrabalho::PRONTO;
             trabalho.motivoDaFalha.clear();
             trabalho.entrouNaFilaEm = relogio.agora();
             paginasRestantes = trabalho.paginasRestantes;
             inserirNaOrdemDeChegada(std::move(trabalho));
+            dlq.erase(item);
+            vaga.entregarAoTrabalho();
             ocupacao++;
             picoDaFila = std::max(picoDaFila, static_cast<int>(fila.size()));
             picoDeOcupacao = std::max(picoDeOcupacao, ocupacao);
@@ -231,8 +305,9 @@ bool Spooler::reenviarDaDLQ(int idTrabalho, std::string& erro) {
         }
     }
     if (!encontrado) {
-        vagas.release();  // devolve a vaga que reservamos
-        erro = "o trabalho " + nomeDoTrabalho(idTrabalho) + " não está na DLQ";
+        vaga.devolver();  // não vamos usar a vaga que reservamos
+        erro = encerrou ? std::string("o sistema está sendo encerrado")
+                        : "o trabalho " + nomeDoTrabalho(idTrabalho) + " não está na DLQ";
         return false;
     }
     monitor.registrar(TipoEvento::TRABALHO_REENVIADO, nomeDoTrabalho(idTrabalho),
@@ -253,19 +328,18 @@ bool Spooler::aguardarConcluidos(size_t quantidade, double limiteSimulado) {
 }
 
 void Spooler::encerrar() {
-    if (encerrando.exchange(true)) return;  // já estava encerrando
-
-    // Acorda quem pode estar dormindo em um semáforo, para nenhuma thread
-    // ficar presa para sempre. Depois do encerramento os contadores dos
-    // semáforos deixam de ter significado: só importa acordar todo mundo.
-    trabalhosProntos.release();  // o escalonador (se estiver no DOWN)
-    int presos = produtoresAguardandoVaga.load();
-    if (presos > 0) vagas.release(presos);  // processos esperando vaga
-
-    // Trava e solta o mutex antes de notificar: garante que quem estava
-    // verificando a condição já está dormindo e vai receber o aviso.
-    { std::lock_guard<std::mutex> trava(mutexFila); }
-    cvConclusao.notify_all();
+    {
+        // O CORTE. Registro dos produtores, inserções e este bloco usam a mesma
+        // trava: cada produtor ou foi contado aqui (e vai consumir o seu sinal)
+        // ou nem chega a esperar. Por isso a conta de permissões sempre fecha.
+        std::lock_guard<std::mutex> trava(mutexFila);
+        if (encerrando) return;  // já estava encerrando
+        encerrando = true;
+        sinaisEmitidos = produtoresAguardandoVaga;
+        if (sinaisEmitidos > 0) vagas.release(sinaisEmitidos);  // um UP por produtor registrado
+    }
+    trabalhosProntos.release();  // acorda o escalonador (se estiver no DOWN)
+    cvConclusao.notify_all();    // acorda quem está em aguardarConcluidos()
 }
 
 FotoSpooler Spooler::foto() const {

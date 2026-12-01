@@ -35,8 +35,10 @@ void Impressora::iniciar() {
     thread = std::thread(&Impressora::executar, this);
 }
 
-void Impressora::aguardarTermino() {
+ResultadoDaSaida Impressora::aguardarTermino() {
     if (thread.joinable()) thread.join();
+    std::lock_guard<std::mutex> trava(mutex);
+    return resultadoDaSaida;
 }
 
 // =============================================================================
@@ -80,6 +82,13 @@ void Impressora::executar() {
         const MotivoInterrupcao motivo = pedidoDeInterrupcao;
         pedidoDeInterrupcao = MotivoInterrupcao::NENHUM;
         const bool concluiu = (trabalho.paginasRestantes == 0);
+        if (deveEncerrar) {
+            // Mesmos 'concluiu' e 'motivo' que decidem o destino do trabalho logo
+            // abaixo. Acontece no máximo uma vez: com deveEncerrar ligado, a
+            // impressora não aceita outro trabalho.
+            resultadoDaSaida.desfecho = concluiu ? DesfechoDaSaida::CONCLUIDO : DesfechoDaSaida::INTERROMPIDO;
+            resultadoDaSaida.motivo = concluiu ? MotivoInterrupcao::NENHUM : motivo;
+        }
 
         tempoOcupado += relogio.agora() - inicioDoTrabalhoAtual;
         if (concluiu) trabalhosConcluidos++;
@@ -133,7 +142,10 @@ void Impressora::solicitarEncerramento(MotivoInterrupcao motivo) {
     if (motivo == MotivoInterrupcao::NENHUM && !comunicacaoOk) {
         motivo = MotivoInterrupcao::REMOCAO_DA_IMPRESSORA;
     }
-    if (trabalhoAtual.has_value() && motivo != MotivoInterrupcao::NENHUM) {
+    // O primeiro motivo vale: se uma falha acabou de acontecer e a thread ainda
+    // não reagiu, a remoção/encerramento não pode apagá-la (ela conta para a DLQ).
+    if (trabalhoAtual.has_value() && motivo != MotivoInterrupcao::NENHUM &&
+        pedidoDeInterrupcao == MotivoInterrupcao::NENHUM) {
         pedidoDeInterrupcao = motivo;  // "sinal de interrupção"
     }
     cv.notify_one();

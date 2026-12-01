@@ -37,7 +37,10 @@ public:
     int idSimulacao() const { return simulacao; }
     const std::deque<Amostra>& amostras() const { return listaDeAmostras; }
     const std::deque<Evento>& eventos() const { return listaDeEventos; }
+    // Descartados pelo núcleo antes de chegarem à GUI.
     long long eventosPerdidos() const { return perdidos; }
+    // Descartados pela própria GUI: pelo Coletor ou por passar de MAXIMO_DE_EVENTOS aqui.
+    long long eventosDescartados() const { return descartados; }
     // Utilização de cada impressora ao longo do tempo (chave: id da impressora).
     const std::deque<std::pair<double, double>>* utilizacaoDaImpressora(int idImpressora) const;
 
@@ -49,5 +52,6 @@ private:
     std::deque<Amostra> listaDeAmostras;
     std::deque<Evento> listaDeEventos;
     long long perdidos = 0;
+    long long descartados = 0;
     std::map<int, std::deque<std::pair<double, double>>> utilizacoes;
 };

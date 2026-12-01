@@ -44,6 +44,7 @@ os entrega às impressoras; as impressoras devolvem o resultado ao Spooler; o Mo
 | `Monitoramento` | registrar eventos e contadores (só observa) | não |
 | `Metricas` / `Relatorio` | transformar fotos do sistema em números | não |
 | `Relogio` / `Configuracao` | tempo simulado / parâmetros | não |
+| `Validacao` | regras e limites das entradas, iguais na CLI, na GUI e no núcleo | não |
 | `SimulacaoDeterministica` | validar regras e fórmulas sem threads | não |
 | `InterfaceTerminal` / `Painel` | comandos e desenho no terminal | é a thread principal |
 | `Cenarios` | testes reproduzíveis | usa a thread principal |
@@ -104,6 +105,33 @@ Nível 4:  painel::mutexSaida    (só escreve no terminal)
 
 Regra: uma thread só pode pegar uma trava de nível **maior** do que as que já segura. A espera circular,
 uma das 4 condições de deadlock, fica impossível. Detalhes no doc 05.
+
+As travas do próprio `PrintFlow` (`mutexCicloDeVida`, depois `mutexArquivoExportado`, depois
+`mutexProcessos`) vêm **antes** do nível 1: só quem chama a API as pega, e as threads das impressoras, do
+escalonador e dos processos nunca precisam delas.
+
+### Encerramento
+
+`PrintFlow::encerrar()` para quem produz, depois quem despacha e por último quem imprime (passo a passo no
+doc 04). Quando ele retorna:
+
+* **nenhuma thread do sistema está viva**, nem as de impressoras que estavam sendo removidas naquele
+  momento. Remoções imediatas terminam. Remoções **graciosas** são interrompidas, e o trabalho volta à fila
+  com o progresso e sem contar falha;
+* **nada novo entrou na fila depois do corte** (o instante em que o Spooler passa a recusar envios e
+  reenvios da DLQ). As devoluções das impressoras continuam entrando;
+* o semáforo `vagas` vale exatamente **capacidade − ocupação** (a explicação está no doc 05);
+* **todas** as chamadas a `encerrar()`, mesmo simultâneas, só retornam depois que ele terminou.
+
+Contrato: `encerrar()` não pode ser chamado por uma thread do próprio sistema nem pelo ouvinte de eventos
+(ela esperaria por si mesma). O objeto `PrintFlow` não pode ser destruído enquanto outra thread ainda
+estiver dentro de um método dele.
+
+### Persistência: não existe
+
+Fila, concluídos, DLQ e progresso ficam **só na memória** e somem quando o programa fecha. "Nada se perde no
+encerramento" significa que os trabalhos continuam no objeto e aparecem no relatório final. O PrintFlow
+**não** os recupera na próxima execução. Só o log e o arquivo do Prometheus ficam no disco.
 
 ## 6. Padrões de projeto (só os que simplificam)
 

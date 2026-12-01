@@ -1,6 +1,7 @@
 #include "gui/Executor.hpp"
 
 #include <exception>
+#include <string>
 
 #include "interface/Demonstracao.hpp"
 
@@ -27,20 +28,40 @@ void Executor::novaSimulacao(int idComando, const Configuracao& config, bool mon
     const QString descricao = montarDemo ? "Nova simulação (com demonstração)" : "Nova simulação";
     emit comandoIniciado(idComando, descricao);
 
-    encerrarAtual();  // regra 2: encerra ANTES de soltar a referência
+    // Se a configuração tem problema, recusa AQUI: a simulação atual nem percebe.
+    std::string motivo;
+    if (!PrintFlow::podeIniciar(config, motivo)) {
+        emit comandoConcluido(idComando, descricao, false,
+                              "a simulação atual foi mantida: " + QString::fromStdString(motivo));
+        return;
+    }
 
-    auto nova = std::make_shared<Simulacao>(proximoIdSimulacao++, config);
-    nova->sistema.iniciar();
-    nova->sistema.adicionarWorker("worker-1");  // mesmo ponto de partida da CLI
-    if (montarDemo) montarDemonstracao(nova->sistema);
+    try {
+        encerrarAtual();  // regra 2: encerra ANTES de soltar a referência
 
-    simulacao = nova;  // a anterior (já encerrada) é solta aqui pelo Executor
-    emit simulacaoTrocada(nova);
-    emit simulacaoCriada(SimulacaoFraca(nova));
-    emit comandoConcluido(idComando, descricao, true,
-                          QString("simulação #%1 iniciada (1 s simulado = %2 ms)")
-                              .arg(nova->id)
-                              .arg(config.msReaisPorSegundoSimulado));
+        auto nova = std::make_shared<Simulacao>(proximoIdSimulacao, config);
+        if (!nova->sistema.iniciar(&motivo)) {
+            // Raro (ex.: o arquivo ficou inacessível depois da checagem acima). A
+            // anterior já terminou, mas a GUI continua mostrando o estado final dela.
+            emit comandoConcluido(idComando, descricao, false,
+                                  "a nova simulação não pôde ser iniciada: " + QString::fromStdString(motivo));
+            return;
+        }
+        proximoIdSimulacao++;
+        nova->sistema.adicionarWorker("worker-1");  // mesmo ponto de partida da CLI
+        if (montarDemo) montarDemonstracao(nova->sistema);
+
+        simulacao = nova;  // a anterior (já encerrada) é solta aqui pelo Executor
+        emit simulacaoTrocada(nova);
+        emit simulacaoCriada(SimulacaoFraca(nova));
+        emit comandoConcluido(idComando, descricao, true,
+                              QString("simulação #%1 iniciada (1 s simulado = %2 ms)")
+                                  .arg(nova->id)
+                                  .arg(config.msReaisPorSegundoSimulado));
+    } catch (const std::exception& erro) {
+        // Sem isto, a exceção sairia da thread do Executor e derrubaria o programa.
+        emit comandoConcluido(idComando, descricao, false, QString("erro inesperado: ") + erro.what());
+    }
 }
 
 void Executor::encerrarSimulacao(int idComando) {

@@ -120,9 +120,10 @@ termina o trabalho atual, conclui normalmente e só então sai. O `join` espera 
  Processo: enviarTrabalho
    try_acquire(vagas) falhou  -> evento FILA_CHEIA
    esperaMaximaPorVaga == 0  -> rejeita na hora              -> TRABALHO_REJEITADO, retorna "nada"
-   esperaMaximaPorVaga  > 0  -> try_acquire_for(espera)
+   esperaMaximaPorVaga  > 0  -> esperarVaga(): registra o produtor e try_acquire_for(espera)
                                  conseguiu -> segue o caminho normal
                                  não conseguiu -> TRABALHO_REJEITADO
+                                 houve o corte -> TRABALHO_REJEITADO ("o sistema está sendo encerrado")
  Quem libera vaga: concluirTrabalho e o envio para a DLQ (UP(vagas)).
 ```
 
@@ -139,15 +140,19 @@ termina o trabalho atual, conclui normalmente e só então sai. O `join` espera 
 ## 6. Encerramento (`sair`)
 
 ```
- PrintFlow::encerrar
+ PrintFlow::encerrar                 (outra chamada ao mesmo tempo dorme até esta terminar)
   1. processos: cancelar()           -> acorda quem está em cv.wait_for entre envios
-  2. spooler.encerrar()              -> UP(trabalhosProntos) acorda o escalonador;
-                                        UP(vagas) x N acorda processos presos por spool cheio
+  2. spooler.encerrar()              -> o CORTE, com mutexFila: nada novo entra na fila;
+                                        UP(vagas) x N acorda os N processos presos por spool cheio
+                                        (cada um pega a sua permissão e não a devolve: doc 05);
+                                        UP(trabalhosProntos) acorda o escalonador
      join dos processos
   3. verificador.encerrar()          -> notify + join
   4. gerenciador.pararDespacho()     -> notify em cvImpressoraLivre; join do escalonador
   5. gerenciador.encerrarImpressoras()-> cada impressora: solicitarEncerramento(ENCERRAMENTO)
-                                        quem imprimia devolve o trabalho à fila; join de todas
-  6. thread de exportação (se houver): notify + join
- Resultado: nenhuma thread presa; trabalhos não concluídos continuam na fila (cenário 14).
+                                        quem imprimia devolve o trabalho à fila; join de todas;
+                                        remoções em andamento: interrompe as graciosas e
+                                        espera todas terminarem (cvRemocoes)
+  6. thread de exportação (se houver): notify + join + uma última exportação
+ Resultado: nenhuma thread viva; trabalhos não concluídos continuam na fila (cenários 14 e 17 a 20).
 ```

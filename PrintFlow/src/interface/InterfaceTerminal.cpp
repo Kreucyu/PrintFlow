@@ -9,9 +9,11 @@
 #include <thread>
 
 #include "interface/Demonstracao.hpp"
+#include "interface/LeituraDeNumeros.hpp"
 #include "interface/Painel.hpp"
 #include "monitoramento/Metricas.hpp"
 #include "nucleo/Formatacao.hpp"
+#include "nucleo/Validacao.hpp"
 #include "testes/Cenarios.hpp"
 
 using painel::cor;
@@ -39,30 +41,14 @@ std::string minusculas(std::string texto) {
 bool lerInteiro(const std::string& texto, int& valor) {
     std::string limpo = texto;
     if (!limpo.empty() && (limpo[0] == 'J' || limpo[0] == 'j' || limpo[0] == '#')) limpo = limpo.substr(1);
-    try {
-        size_t usados = 0;
-        int lido = std::stoi(limpo, &usados);
-        if (usados != limpo.size()) return false;
-        valor = lido;
-        return true;
-    } catch (const std::exception&) {
-        return false;
-    }
+    return lerInteiroEstrito(limpo, valor);
 }
 
-// Aceita "1.5" e "1,5".
+// Aceita "1.5" e "1,5" (mas não "nan", "inf" ou "1.5abc").
 bool lerDecimal(const std::string& texto, double& valor) {
     std::string limpo = texto;
     std::replace(limpo.begin(), limpo.end(), ',', '.');
-    try {
-        size_t usados = 0;
-        double lido = std::stod(limpo, &usados);
-        if (usados != limpo.size()) return false;
-        valor = lido;
-        return true;
-    } catch (const std::exception&) {
-        return false;
-    }
+    return lerRealEstrito(limpo, valor);
 }
 
 void erro(const std::string& mensagem) { std::cout << cor(cores::VERMELHO, " ✘ " + mensagem) << '\n'; }
@@ -76,8 +62,12 @@ InterfaceTerminal::InterfaceTerminal(const Configuracao& config) : sistema(confi
 // =============================================================================
 // Laço principal
 // =============================================================================
-void InterfaceTerminal::executar() {
-    sistema.iniciar();
+bool InterfaceTerminal::executar() {
+    std::string motivo;
+    if (!sistema.iniciar(&motivo)) {
+        std::cerr << "não foi possível iniciar: " << motivo << '\n';
+        return false;
+    }
     sistema.adicionarWorker("worker-1");
     mostrarBoasVindas();
 
@@ -106,6 +96,7 @@ void InterfaceTerminal::executar() {
     }
     std::cout << "   Preservados na fila: " << foto.spooler.fila.size() << "   Na DLQ: " << foto.spooler.dlq.size()
               << "   Páginas impressas: " << foto.paginasImpressas << "\n\n Até a próxima!\n";
+    return true;
 }
 
 bool InterfaceTerminal::executarComando(const std::vector<std::string>& partes) {
@@ -151,6 +142,11 @@ bool InterfaceTerminal::executarComando(const std::vector<std::string>& partes) 
             erro("uso: monitor [segundos]");
             return true;
         }
+        const std::string invalido = validarReal("segundos", segundos, 0.0, limites::MONITOR_MAXIMO);
+        if (!invalido.empty()) {
+            erro(invalido);
+            return true;
+        }
         monitorarAoVivo(segundos);
         return true;
     }
@@ -184,8 +180,9 @@ bool InterfaceTerminal::executarComando(const std::vector<std::string>& partes) 
     }
     if (comando == "prometheus") {
         if (argumentos >= 1) {
-            if (sistema.exportarPrometheus(partes[1])) sucesso("métricas gravadas em '" + partes[1] + "'");
-            else erro("não foi possível gravar '" + partes[1] + "'");
+            std::string motivo;
+            if (sistema.exportarPrometheus(partes[1], &motivo)) sucesso("métricas gravadas em '" + partes[1] + "'");
+            else erro("não foi possível gravar '" + partes[1] + "': " + motivo);
         } else {
             std::cout << sistema.textoPrometheus();
         }
@@ -201,9 +198,15 @@ bool InterfaceTerminal::executarComando(const std::vector<std::string>& partes) 
     if (comando == "add-impressora") {
         double velocidade = 0.0;
         int idWorker = 0;
-        if (argumentos < 2 || !lerDecimal(partes[2], velocidade) || velocidade <= 0.0 ||
+        if (argumentos < 2 || !lerDecimal(partes[2], velocidade) ||
             (argumentos >= 3 && !lerInteiro(partes[3], idWorker))) {
             erro("uso: add-impressora <nome> <páginas por segundo> [idWorker]");
+            return true;
+        }
+        std::string invalido = validarVelocidade(velocidade);
+        if (invalido.empty()) invalido = validarTexto("nome da impressora", partes[1]);
+        if (!invalido.empty()) {
+            erro(invalido);
             return true;
         }
         int id = sistema.adicionarImpressora(partes[1], velocidade, idWorker);
@@ -303,14 +306,15 @@ bool InterfaceTerminal::executarComando(const std::vector<std::string>& partes) 
 // =============================================================================
 void InterfaceTerminal::comandoImprimir(const std::vector<std::string>& partes) {
     int paginas = 0;
-    if (partes.size() < 3 || !lerInteiro(partes[2], paginas) || paginas <= 0) {
+    if (partes.size() < 3 || !lerInteiro(partes[2], paginas)) {
         erro("uso: imprimir <arquivo> <páginas> [nomeDoProcesso]");
         return;
     }
     std::string nome = partes.size() >= 4 ? partes[3] : "";
-    int id = sistema.criarProcesso(nome, {{partes[1], paginas}});
+    std::string motivo;
+    int id = sistema.criarProcesso(nome, {{partes[1], paginas}}, &motivo);
     if (id > 0) sucesso("processo #" + std::to_string(id) + " criado; ele entrega '" + partes[1] + "' ao spool e termina");
-    else erro("o sistema não está aceitando processos");
+    else erro(motivo);
 }
 
 void InterfaceTerminal::comandoProcesso(const std::vector<std::string>& partes) {
@@ -326,18 +330,24 @@ void InterfaceTerminal::comandoProcesso(const std::vector<std::string>& partes) 
         std::string campo;
         while (std::getline(fluxo, campo, ':')) campos.push_back(campo);
         PedidoDeImpressao pedido;
-        if (campos.size() < 2 || campos[0].empty() || !lerInteiro(campos[1], pedido.paginas) || pedido.paginas <= 0 ||
-            (campos.size() >= 3 && !lerDecimal(campos[2], pedido.intervaloAntes))) {
+        if (campos.size() < 2 || campos.size() > 3 || campos[0].empty() || !lerInteiro(campos[1], pedido.paginas) ||
+            (campos.size() == 3 && !lerDecimal(campos[2], pedido.intervaloAntes))) {
             erro("pedido inválido: '" + partes[i] + "' (use arquivo:páginas ou arquivo:páginas:intervalo)");
             return;
         }
         pedido.arquivo = campos[0];
+        const std::string invalido = validarPedido(pedido);
+        if (!invalido.empty()) {
+            erro("pedido inválido: '" + partes[i] + "' (" + invalido + ")");
+            return;
+        }
         pedidos.push_back(pedido);
     }
     size_t quantidade = pedidos.size();
-    int id = sistema.criarProcesso(partes[1], std::move(pedidos));
+    std::string motivo;
+    int id = sistema.criarProcesso(partes[1], std::move(pedidos), &motivo);
     if (id > 0) sucesso("processo #" + std::to_string(id) + " '" + partes[1] + "' criado com " + std::to_string(quantidade) + " pedido(s)");
-    else erro("o sistema não está aceitando processos");
+    else erro(motivo);
 }
 
 void InterfaceTerminal::comandoCarga(const std::vector<std::string>& partes) {
@@ -345,9 +355,13 @@ void InterfaceTerminal::comandoCarga(const std::vector<std::string>& partes) {
     int trabalhos = 0;
     int maximoDePaginas = 10;
     if (partes.size() < 3 || !lerInteiro(partes[1], processos) || !lerInteiro(partes[2], trabalhos) ||
-        processos <= 0 || trabalhos <= 0 || (partes.size() >= 4 && !lerInteiro(partes[3], maximoDePaginas)) ||
-        maximoDePaginas <= 0) {
+        (partes.size() >= 4 && !lerInteiro(partes[3], maximoDePaginas))) {
         erro("uso: carga <processos> <trabalhos por processo> [máximo de páginas]");
+        return;
+    }
+    const std::string invalido = validarCarga(processos, trabalhos, maximoDePaginas);  // mesmos limites da GUI
+    if (!invalido.empty()) {
+        erro(invalido);
         return;
     }
     std::uniform_int_distribution<int> sorteioDePaginas(1, maximoDePaginas);
@@ -479,7 +493,14 @@ void InterfaceTerminal::mostrarConfiguracao() {
     item("Atraso para DEGRADED", segundos(c.limiteDegradado));
     item("Timeout para OFFLINE", segundos(c.timeoutOffline));
     item("Heartbeats para recuperar", std::to_string(c.heartbeatsParaRecuperar));
-    item("Arquivo de log", c.arquivoDeLog.empty() ? "(desligado)" : c.arquivoDeLog);
-    item("Exportação Prometheus", c.arquivoPrometheus.empty() ? "(desligada)" : c.arquivoPrometheus);
+    auto comFalhas = [](const std::string& texto, long long falhas) {
+        return falhas > 0 ? texto + "  (" + std::to_string(falhas) + " falha(s) de gravação)" : texto;
+    };
+    item("Arquivo de log", c.arquivoDeLog.empty()
+                               ? "(desligado)"
+                               : comFalhas(c.arquivoDeLog, sistema.monitoramento().falhasDeGravacaoNoLog()));
+    item("Exportação Prometheus", c.arquivoPrometheus.empty()
+                                      ? "(desligada)"
+                                      : comFalhas(c.arquivoPrometheus, sistema.falhasDeExportacao()));
     item("Monitoramento", sistema.monitoramento().estaAtivo() ? "ligado" : "DESLIGADO");
 }

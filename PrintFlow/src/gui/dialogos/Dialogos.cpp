@@ -14,6 +14,8 @@
 #include <QVBoxLayout>
 
 #include "gui/FormatoGui.hpp"
+#include "interface/LeituraDeNumeros.hpp"
+#include "nucleo/Validacao.hpp"
 
 namespace dialogos {
 
@@ -96,6 +98,8 @@ bool novaImpressora(QWidget* pai, const PacoteDeEstado& pacote, DadosDaImpressor
     e.formulario->addRow("Worker", worker);
     QObject::connect(e.botoes, &QDialogButtonBox::accepted, &e.dialogo, [&] {
         if (nome->text().trimmed().isEmpty()) return e.mostrarErro("Informe um nome.");
+        const std::string invalido = validarTexto("nome da impressora", nome->text().trimmed().toStdString());
+        if (!invalido.empty()) return e.mostrarErro(qtexto(invalido));
         if (worker->count() == 0) return e.mostrarErro("Não há workers. Adicione um worker primeiro.");
         e.dialogo.accept();
     });
@@ -111,10 +115,35 @@ bool novoWorker(QWidget* pai, QString& nome) {
     auto* campo = new QLineEdit();
     campo->setPlaceholderText("vazio = nome automático (worker-N)");
     e.formulario->addRow("Nome", campo);
-    QObject::connect(e.botoes, &QDialogButtonBox::accepted, &e.dialogo, &QDialog::accept);
+    QObject::connect(e.botoes, &QDialogButtonBox::accepted, &e.dialogo, [&] {
+        const std::string invalido = validarTexto("nome do worker", campo->text().trimmed().toStdString());
+        if (!invalido.empty()) return e.mostrarErro(qtexto(invalido));
+        e.dialogo.accept();
+    });
     if (e.dialogo.exec() != QDialog::Accepted) return false;
     nome = campo->text().trimmed();
     return true;
+}
+
+QString lerPedidos(const QString& texto, std::vector<PedidoDeImpressao>& pedidos) {
+    pedidos.clear();
+    const QStringList linhas = texto.split('\n', Qt::SkipEmptyParts);
+    for (const QString& linha : linhas) {
+        const QStringList partes = linha.simplified().split(' ');
+        PedidoDeImpressao pedido;
+        const bool formatoCerto =
+            (partes.size() == 2 || partes.size() == 3) &&
+            lerInteiroEstrito(partes[1].toStdString(), pedido.paginas) &&
+            (partes.size() == 2 ||
+             lerRealEstrito(QString(partes[2]).replace(',', '.').toStdString(), pedido.intervaloAntes));
+        if (!formatoCerto) return "Linha inválida: \"" + linha + "\". Use: arquivo páginas [intervalo]";
+        pedido.arquivo = partes[0].toStdString();
+        const std::string invalido = validarPedido(pedido);
+        if (!invalido.empty()) return "Linha inválida: \"" + linha + "\" (" + qtexto(invalido) + ")";
+        pedidos.push_back(pedido);
+    }
+    if (pedidos.empty()) return "Informe pelo menos um arquivo.";
+    return QString();
 }
 
 bool novoProcesso(QWidget* pai, QString& nome, std::vector<PedidoDeImpressao>& pedidos) {
@@ -129,22 +158,10 @@ bool novoProcesso(QWidget* pai, QString& nome, std::vector<PedidoDeImpressao>& p
     e.formulario->addRow("Arquivos", campoPedidos);
     std::vector<PedidoDeImpressao> lidos;
     QObject::connect(e.botoes, &QDialogButtonBox::accepted, &e.dialogo, [&] {
-        lidos.clear();
-        const QStringList linhas = campoPedidos->toPlainText().split('\n', Qt::SkipEmptyParts);
-        for (const QString& linha : linhas) {
-            const QStringList partes = linha.simplified().split(' ');
-            bool paginasOk = false;
-            bool intervaloOk = true;
-            PedidoDeImpressao pedido;
-            if (partes.size() >= 2) pedido.paginas = partes[1].toInt(&paginasOk);
-            if (partes.size() >= 3) pedido.intervaloAntes = QString(partes[2]).replace(',', '.').toDouble(&intervaloOk);
-            if (partes.size() < 2 || !paginasOk || pedido.paginas <= 0 || !intervaloOk || pedido.intervaloAntes < 0) {
-                return e.mostrarErro("Linha inválida: \"" + linha + "\". Use: arquivo páginas [intervalo]");
-            }
-            pedido.arquivo = partes[0].toStdString();
-            lidos.push_back(pedido);
-        }
-        if (lidos.empty()) return e.mostrarErro("Informe pelo menos um arquivo.");
+        const QString erroNosPedidos = lerPedidos(campoPedidos->toPlainText(), lidos);
+        if (!erroNosPedidos.isEmpty()) return e.mostrarErro(erroNosPedidos);
+        const std::string invalido = validarProcesso(campoNome->text().trimmed().toStdString(), lidos);
+        if (!invalido.empty()) return e.mostrarErro(qtexto(invalido));
         e.dialogo.accept();
     });
     if (e.dialogo.exec() != QDialog::Accepted) return false;
@@ -157,9 +174,9 @@ bool carga(QWidget* pai, DadosDaCarga& dados) {
     Esqueleto e(pai, "Gerar carga",
                 "Cria vários processos ao mesmo tempo (produtores concorrentes), "
                 "cada um enviando trabalhos com páginas e intervalos sorteados.");
-    auto* processos = campoInteiro(1, 200, dados.processos);
-    auto* trabalhos = campoInteiro(1, 200, dados.trabalhosPorProcesso);
-    auto* paginas = campoInteiro(1, 500, dados.maximoDePaginas);
+    auto* processos = campoInteiro(1, limites::CARGA_PROCESSOS, dados.processos);
+    auto* trabalhos = campoInteiro(1, limites::CARGA_TRABALHOS, dados.trabalhosPorProcesso);
+    auto* paginas = campoInteiro(1, limites::CARGA_PAGINAS, dados.maximoDePaginas);
     e.formulario->addRow("Processos", processos);
     e.formulario->addRow("Trabalhos por processo", trabalhos);
     e.formulario->addRow("Máximo de páginas", paginas);
@@ -180,7 +197,7 @@ bool novaSimulacao(QWidget* pai, Configuracao& config, bool& montarDemonstracao)
     politica->addItem("FIFO (checkpoint)", static_cast<int>(PoliticaEscalonamento::FIFO));
     politica->addItem("SJF (experimental)", static_cast<int>(PoliticaEscalonamento::SJF_EXPERIMENTAL));
     politica->setCurrentIndex(config.politica == PoliticaEscalonamento::FIFO ? 0 : 1);
-    auto* capacidade = campoInteiro(1, 100000, config.capacidadeDoSpool);
+    auto* capacidade = campoInteiro(1, limites::CAPACIDADE_MAXIMA, config.capacidadeDoSpool);
     auto* espera = campoDecimal(0.0, 10000.0, config.esperaMaximaPorVaga, 1, " s (0 = rejeita na hora)");
     auto* limite = campoInteiro(0, 1000, config.limiteDeFalhas);
     limite->setSpecialValueText("sem limite");

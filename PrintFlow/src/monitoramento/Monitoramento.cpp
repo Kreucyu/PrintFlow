@@ -133,6 +133,12 @@ void Monitoramento::registrar(TipoEvento tipo, const std::string& origem, const 
         arquivoDeLog << evento.dataHora << " | t=" << tempo << "s | "
                      << nomeDoTipo(tipo) << " | " << origem << " | " << mensagem << '\n';
         arquivoDeLog.flush();
+        if (!arquivoDeLog) {
+            // Não dá para registrar um evento aqui (seria recursão). Contamos a
+            // falha e limpamos o erro para tentar de novo no próximo evento.
+            falhasDoLog++;
+            arquivoDeLog.clear();
+        }
     }
     if (ouvinte) ouvinte(evento);  // Observer: avisa a interface (log ao vivo)
 }
@@ -181,8 +187,15 @@ bool Monitoramento::estaAtivo() const {
 
 bool Monitoramento::abrirArquivoDeLog(const std::string& caminho) {
     std::lock_guard<std::mutex> trava(mutex);
+    if (arquivoDeLog.is_open()) arquivoDeLog.close();  // abrir de novo sem fechar deixaria o stream com erro
+    arquivoDeLog.clear();
     arquivoDeLog.open(caminho, std::ios::app);
     return arquivoDeLog.is_open();
+}
+
+long long Monitoramento::falhasDeGravacaoNoLog() const {
+    std::lock_guard<std::mutex> trava(mutex);
+    return falhasDoLog;
 }
 
 void Monitoramento::definirOuvinte(std::function<void(const Evento&)> novoOuvinte) {

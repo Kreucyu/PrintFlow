@@ -1,5 +1,6 @@
 #include "nucleo/VerificadorDeSaude.hpp"
 
+#include <algorithm>
 #include <string>
 
 #include "nucleo/Formatacao.hpp"
@@ -52,8 +53,11 @@ void VerificadorDeSaude::verificarUmaVez() {
         }
 
         // ----- 2) Atraso desde o último heartbeat ------------------------------
+        // "Respondeu" exige estar dentro dos DOIS limites. Se timeoutOffline for
+        // menor que limiteDegradado, olhar só para limiteDegradado faria um
+        // worker mudo sair de OFFLINE sem ter mandado nenhum heartbeat.
         const double atraso = agora - worker.ultimoHeartbeat;
-        const bool respondeu = atraso <= config.limiteDegradado;
+        const bool respondeu = atraso <= std::min(config.limiteDegradado, config.timeoutOffline);
         std::string motivo = respondeu ? "heartbeat em dia" : "sem heartbeat há " + segundos(atraso);
 
         // ----- 3) Máquina de estados ---------------------------------------------

@@ -17,7 +17,9 @@
 class InterfaceTerminal {
 public:
     explicit InterfaceTerminal(const Configuracao& config);
-    void executar();  // laço principal: lê comando, executa, repete
+    // Laço principal: lê comando, executa, repete. Devolve false se o sistema
+    // não pôde ser iniciado (o motivo é mostrado em std::cerr).
+    bool executar();
 
 private:
     // Devolve false quando o usuário pede para sair.

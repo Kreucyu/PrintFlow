@@ -66,6 +66,18 @@ struct FotoImpressora {
     double utilizacao = 0.0;  // fração do tempo em que esteve ocupada (0..1)
 };
 
+// Como a impressora terminou, informado pela própria thread dela.
+enum class DesfechoDaSaida {
+    SEM_TRABALHO,  // não havia trabalho na impressora quando a saída foi pedida
+    CONCLUIDO,     // terminou o trabalho que estava imprimindo
+    INTERROMPIDO   // devolveu o trabalho ao Spooler ('motivo' diz por quê)
+};
+
+struct ResultadoDaSaida {
+    DesfechoDaSaida desfecho = DesfechoDaSaida::SEM_TRABALHO;
+    MotivoInterrupcao motivo = MotivoInterrupcao::NENHUM;
+};
+
 class Impressora {
 public:
     Impressora(int id, std::string nome, double paginasPorSegundo, int idWorker, std::string nomeWorker,
@@ -77,14 +89,18 @@ public:
     Impressora(const Impressora&) = delete;
     Impressora& operator=(const Impressora&) = delete;
 
-    void iniciar();          // cria a thread
-    void aguardarTermino();  // join: espera a thread acabar
+    void iniciar();  // cria a thread
+    // join: espera a thread acabar e diz como foi a saída. Só UMA thread pode
+    // chamar por vez (quem removeu a impressora OU o encerramento do sistema).
+    ResultadoDaSaida aguardarTermino();
 
     // ----- Comandos vindos de OUTRAS threads ------------------------------
     // Escalonador: entrega um trabalho. Só aceita se estiver DISPONIVEL.
     bool atribuirTrabalho(TrabalhoImpressao& trabalho);
     // Remoção/encerramento. motivo NENHUM = remoção graciosa (termina o
     // trabalho atual antes de sair); outro motivo = interrompe na hora.
+    // Se já houver uma interrupção pendente, o PRIMEIRO motivo vale: assim uma
+    // falha não deixa de contar porque a impressora foi removida logo depois.
     void solicitarEncerramento(MotivoInterrupcao motivo);
     // Falha simulada (da própria impressora ou do worker): interrompe e fica COM_FALHA.
     void registrarFalha(MotivoInterrupcao motivo);
@@ -123,6 +139,7 @@ private:
     std::optional<TrabalhoImpressao> trabalhoAtual;  // vazio = sem trabalho
     MotivoInterrupcao pedidoDeInterrupcao = MotivoInterrupcao::NENHUM;
     bool deveEncerrar = false;
+    ResultadoDaSaida resultadoDaSaida;  // gravado pela thread da impressora
     bool comunicacaoOk = true;
     // métricas
     int paginasImpressas = 0;

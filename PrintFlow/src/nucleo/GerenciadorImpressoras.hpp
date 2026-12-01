@@ -36,6 +36,13 @@
 //   precisar do mutexRegistro para terminar (avisarQueImpressoraFicouLivre).
 //   Esperar por ela segurando a trava poderia causar deadlock e, numa remoção
 //   graciosa, pararia o sistema inteiro até o trabalho atual acabar.
+//
+// REMOÇÃO x ENCERRAMENTO DO SISTEMA:
+//   Uma impressora em remoção já saiu da lista, mas a thread dela ainda vive.
+//   'remocoesEmAndamento' conta essas remoções: encerrarImpressoras() interrompe
+//   as graciosas (o trabalho volta à fila com o progresso) e só retorna quando
+//   todas terminarem. O join continua sendo feito por QUEM PEDIU a remoção:
+//   cada thread de impressora tem exatamente um responsável pelo join.
 // =============================================================================
 #include <condition_variable>
 #include <mutex>
@@ -67,7 +74,10 @@ public:
     bool removerWorker(int idWorker);
     bool simularFalhaDoWorker(int idWorker);        // "a máquina caiu"
     bool recuperarWorker(int idWorker);             // "a máquina voltou"
-    int idDoPrimeiroWorker() const;                 // 0 se não houver workers
+    // Id do primeiro worker; se não houver nenhum, cria "worker-1" (0 = erro).
+    // Procurar e criar acontecem na mesma região crítica: duas chamadas ao
+    // mesmo tempo não criam dois workers.
+    int primeiroWorkerOuNovo();
 
     // ----- Impressoras ---------------------------------------------------------
     int adicionarImpressora(const std::string& nome, double velocidade, int idWorker);
@@ -93,13 +103,18 @@ public:
     // ----- Consultas e encerramento -------------------------------------------------
     std::vector<FotoWorker> foto() const;
     void pararDespacho();        // acorda o Escalonador para ele terminar
-    void encerrarImpressoras();  // interrompe e faz join de todas as impressoras
+    // Interrompe todas as impressoras, faz join das que estão na lista e espera
+    // as remoções em andamento. Ao retornar, nenhuma thread de impressora vive.
+    void encerrarImpressoras();
 
 private:
+    class RemocaoEmAndamento;  // RAII: conta uma remoção (ver o .cpp)
+
     // Chamado pela THREAD DA IMPRESSORA quando ela fica livre.
     void avisarQueImpressoraFicouLivre();
 
     // Funções auxiliares: todas EXIGEM 'mutexRegistro' travado por quem chama.
+    int criarWorker(const std::string& nome);
     Worker* buscarWorker(int idWorker);
     Impressora* buscarImpressora(int idImpressora);
     std::vector<Impressora*> listarLivres() const;
@@ -115,4 +130,10 @@ private:
     int proximoIdImpressora = 1;
     bool despachoParado = false;
     bool impressorasEncerradas = false;
+
+    std::condition_variable cvRemocoes;  // encerrarImpressoras() espera aqui
+    int remocoesEmAndamento = 0;
+    // Impressoras em remoção graciosa. Cada ponteiro sai daqui antes de o objeto
+    // ser destruído, então enquanto está na lista ele é válido.
+    std::vector<Impressora*> emRemocaoGraciosa;
 };

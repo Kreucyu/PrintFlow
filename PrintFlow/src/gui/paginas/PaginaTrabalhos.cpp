@@ -18,6 +18,7 @@
 #include "gui/componentes/PainelDetalhes.hpp"
 #include "gui/componentes/Tabela.hpp"
 #include "gui/dialogos/Dialogos.hpp"
+#include "nucleo/Validacao.hpp"
 
 namespace {
 enum ColunaDoTrabalho { C_ID, C_ARQUIVO, C_PROCESSO, C_PAGINAS, C_ESTADO };
@@ -120,13 +121,18 @@ int PaginaTrabalhos::criarProcesso(const QString& nome, const std::vector<Pedido
     const std::string nomeDoNucleo = nome.toStdString();
     return pedir(QString("Novo processo %1 (%2 arquivo(s))").arg(nome).arg(pedidos.size()),
                  [nomeDoNucleo, pedidos](PrintFlow& sistema) {
-                     int id = sistema.criarProcesso(nomeDoNucleo, pedidos);
+                     std::string motivo;
+                     int id = sistema.criarProcesso(nomeDoNucleo, pedidos, &motivo);
                      return id > 0 ? ResultadoComando::sucesso(QString("processo #%1 criado").arg(id))
-                                   : ResultadoComando::falha("o sistema não está aceitando processos");
+                                   : ResultadoComando::falha(qtexto(motivo));
                  });
 }
 
 int PaginaTrabalhos::gerarCarga(int quantidade, int trabalhosPorProcesso, int maximoDePaginas) {
+    const std::string invalido = validarCarga(quantidade, trabalhosPorProcesso, maximoDePaginas);
+    if (!invalido.empty()) {  // mesma regra da CLI; o erro aparece como o de qualquer comando
+        return pedir("Gerar carga", [invalido](PrintFlow&) { return ResultadoComando::falha(qtexto(invalido)); });
+    }
     // O sorteio acontece AQUI (na GUI); o comando só leva os pedidos prontos.
     std::uniform_int_distribution<int> sorteioDePaginas(1, std::max(1, maximoDePaginas));
     std::uniform_real_distribution<double> sorteioDeIntervalo(0.0, 2.0);

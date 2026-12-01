@@ -12,7 +12,13 @@
 // BACKPRESSURE (de novo!): se a GUI ainda está desenhando o pacote anterior
 // (flag 'guiOcupada'), o Coletor não manda outro. Ele só guarda os eventos
 // novos para o próximo pacote. Assim a fila de mensagens da GUI nunca cresce
-// sem limite, e nenhum evento se perde.
+// sem limite.
+//
+// EVENTOS PERDIDOS: nada se perde em silêncio. Há dois limites, contados
+// separadamente no pacote:
+//   eventosPerdidos    : o NÚCLEO já tinha descartado (histórico em memória cheio);
+//   eventosDescartados : o COLETOR descartou os mais antigos porque passou de
+//                        MAXIMO_DE_EVENTOS_ACUMULADOS esperando a GUI.
 //
 // O Coletor só LÊ. Ele nunca altera o sistema.
 // =============================================================================
@@ -29,6 +35,8 @@ class Coletor : public QObject {
     Q_OBJECT
 public:
     Coletor(int intervaloMs, std::atomic<bool>& guiOcupada);
+
+    static constexpr size_t MAXIMO_DE_EVENTOS_ACUMULADOS = 5000;
 
 public slots:
     void iniciar();                                  // cria o timer (já na thread do Coletor)
@@ -48,5 +56,6 @@ private:
     SimulacaoPtr simulacao;         // referência compartilhada com o Executor
     long long ultimaSequencia = 0;  // último evento já entregue
     std::vector<Evento> eventosAcumulados;  // guardados enquanto a GUI estava ocupada
-    long long perdidosAcumulados = 0;
+    long long perdidosAcumulados = 0;     // descartados pelo núcleo
+    long long descartadosAcumulados = 0;  // descartados aqui
 };

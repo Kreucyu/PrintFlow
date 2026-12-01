@@ -12,6 +12,9 @@
 Em todos os casos o trabalho **volta para a fila com as páginas que faltam** (ou vai para a DLQ, se
 passar do limite de falhas). Nenhum trabalho aceito some.
 
+**O primeiro motivo vale.** Se a impressora falha e é removida antes de a thread dela reagir, a interrupção
+continua sendo uma falha e conta para a DLQ. A remoção ou o encerramento não a apaga (cenário 21).
+
 ## 2. Regra de confirmação de páginas (checkpoint por página)
 
 Em `Impressora::executar`:
@@ -69,6 +72,10 @@ reparada, ou um worker volta a ONLINE, há `notify` e a fila volta a andar. Test
 A detecção **não** acontece por um único atraso: é preciso passar do timeout, e o estado DEGRADED mostra
 o problema antes disso. Teste: cenário 10.
 
+Para sair de OFFLINE, o atraso precisa estar dentro dos **dois** limites. Se `timeoutOffline` for menor que
+`limiteDegradado` (a CLI permite; a GUI não), o worker pula o estado DEGRADED, mas não se "recupera" sem
+mandar heartbeat (cenário 21).
+
 ### Cenário 5 — Sobrecarga (backpressure)
 Semáforo `vagas` com valor inicial = capacidade. Comportamento configurável com `--espera-vaga`:
 * `0` → **rejeita na hora**;
@@ -91,8 +98,21 @@ Teste: cenário 12.
 
 ### Cenário 7 — Remoção graciosa
 `rm-impressora <id> graciosa`: a impressora fica `ENCERRANDO` (não recebe novos), **termina o trabalho
-atual** e só então sai. Proteção: se o worker dela estiver sem comunicação, a remoção graciosa nunca
-terminaria (nenhuma página seria confirmada), então ela vira imediata automaticamente.
+atual** e só então sai. Ela é interrompida em dois casos, e o trabalho volta à fila com o progresso, sem
+contar falha:
+* **o worker dela está ou fica sem comunicação:** nenhuma página seria confirmada e a remoção nunca
+  terminaria, então ela vira imediata;
+* **o sistema é encerrado:** o encerramento não espera um trabalho longo. Na CLI e na GUI isso não acontece,
+  porque os comandos rodam em ordem e a remoção termina antes. Só afeta quem usa a API com várias threads.
+
+O evento `IMPRESSORA_REMOVIDA` conta o que aconteceu: "terminou o trabalho atual antes de sair" ou "o
+trabalho atual foi interrompido: (motivo)". Quem informa isso é a própria thread da impressora
+(`ResultadoDaSaida`), com os mesmos dados que decidem o destino do trabalho. Teste: cenário 20.
+
+**Uma página confirmada pode voltar para a fila?** Não. Confirmar uma página e pedir uma interrupção usam a
+mesma trava (`Impressora::mutex`). Se o pedido chega antes, a página não conta. Se a confirmação chega
+antes, `paginasRestantes` já diminuiu. Depois da última página, o trabalho sai da impressora sem soltar a
+trava, e o pedido não encontra mais nada para interromper.
 
 ## 4. Onde cada falha aparece na observabilidade
 
@@ -103,3 +123,65 @@ terminaria (nenhuma página seria confirmada), então ela vira imediata automati
 | worker | `WORKER_FALHA_SIMULADA`, `WORKER_DEGRADADO`, `WORKER_OFFLINE`, `WORKER_RECUPERANDO`, `WORKER_RECUPERADO` | `printflow_worker_status`, `printflow_worker_failures_total`, `printflow_worker_recoveries_total`, `printflow_worker_heartbeat_age_seconds` |
 | sobrecarga | `FILA_CHEIA`, `TRABALHO_REJEITADO` | `printflow_jobs_rejected_total`, `printflow_spool_pending_jobs` |
 | DLQ | `TRABALHO_NA_DLQ`, `TRABALHO_REENVIADO` | `printflow_jobs_failed_total`, `printflow_dlq_size` |
+| exportação Prometheus | `SISTEMA` (origem "Prometheus"): início de uma sequência de falhas e recuperação | comando `config` (total de falhas) |
+| gravação do log | — (registrar um evento usaria o próprio log) | comando `config` (total de falhas) |
+
+## 5. Validação das entradas
+
+As regras ficam em `nucleo/Validacao.hpp` e valem para a CLI, a GUI e o núcleo. Um erro mostra o campo, o
+valor recebido e a faixa aceita. Números digitados precisam estar corretos **por inteiro**: `1.5` não vira
+`1`, `10abc` não vira `10`, e `nan`, `inf` e números que estouram o tipo são recusados.
+
+| Entrada | Faixa aceita |
+|---|---|
+| ms reais por segundo simulado | 0,001 a 60.000 |
+| capacidade do spool | inteiro de 1 a 100.000 |
+| espera por vaga | 0 a 1.000.000 s simulados |
+| heartbeat, limite DEGRADED, timeout OFFLINE | 0,001 a 1.000.000 s simulados |
+| heartbeats para recuperar | inteiro de 1 a 1.000 |
+| eventos guardados em memória | inteiro de 1 a 1.000.000 |
+| intervalo da exportação | 0,001 a 86.400 s reais |
+| limite de falhas | qualquer inteiro (**0 ou negativo = sem limite**) |
+| velocidade da impressora | 0,001 a 10.000 pág/s |
+| páginas por trabalho | inteiro de 1 a 100.000 |
+| intervalo antes do envio | 0 a 1.000.000 s simulados |
+| pedidos por processo | até 10.000 |
+| nomes (arquivo, processo, impressora, worker) | até 255 bytes, sem caracteres de controle |
+| `carga` | até 200 processos × 200 trabalhos × 500 páginas |
+| `monitor` | 0 a 3.600 s reais |
+
+Alguns diálogos da GUI usam faixas **menores**, por conforto (ex.: velocidade de 0,1 a 100). Eles nunca
+aceitam algo que o núcleo recuse.
+
+Por que esses limites?
+* **Durações:** o maior tempo possível (60.000 ms × 1.000.000 s ≈ 1,9 ano) cabe com folga no
+  `steady_clock`. Converter um número maior do que ele aceita seria comportamento indefinido. Como última
+  proteção, o `Relogio` limita qualquer espera a 1 ano real.
+* **Capacidade e carga:** são os limites que a GUI já usava. Cada processo da carga é uma thread.
+* **Nomes:** cada evento ocupa uma linha do log. Uma quebra de linha num nome criaria uma linha falsa.
+
+O núcleo confere tudo de novo: `PrintFlow` lança `std::invalid_argument` se a configuração for inválida,
+`criarProcesso` devolve 0 com o motivo, e `adicionarImpressora`/`adicionarWorker` devolvem 0. Na GUI, uma
+"Nova simulação" inválida é recusada **antes** de a atual ser encerrada. Teste: cenário 23.
+
+## 6. Log e arquivo do Prometheus
+
+* **Falha ao iniciar:** se o log ou o arquivo do Prometheus pedido não puder ser gravado, `iniciar()`
+  devolve `false` com o motivo e não cria nenhuma thread. A CLI mostra o erro e sai com código 3.
+* **Substituição segura:** a exportação grava um arquivo temporário (`<destino>.<número único>.tmp`),
+  confere a gravação e o fechamento e só então o renomeia para o destino. Se algo falhar, o arquivo
+  anterior fica como estava e o temporário é apagado. Exportações do mesmo `PrintFlow` acontecem uma por
+  vez. O final `.tmp` evita que coletores que só leem `*.prom` usem o temporário.
+* **Diferença entre sistemas:** no Windows, a troca **falha** se outro programa estiver com o destino aberto
+  sem permitir a substituição. O conteúdo anterior é mantido, e a próxima exportação periódica tenta de
+  novo. No Linux, a troca funciona mesmo com o arquivo aberto, e quem já o abriu continua lendo a versão
+  antiga. O PrintFlow não força a gravação no disco (`fsync`), então uma **queda de energia** ainda pode
+  perder a última exportação.
+* **Programa fechado à força:** se isso ocorrer no meio de uma exportação, um `.tmp` pode ficar na pasta.
+  Pode apagá-lo.
+* **Acentos no caminho (Windows):** caminhos de log e exportação com acentos podem falhar. Use só caracteres
+  ASCII. A falha vira uma mensagem de erro e não derruba o programa.
+* **Falhas periódicas:** só o início de cada sequência de falhas e a recuperação viram eventos, para não
+  inundar o log. O total aparece no comando `config`.
+
+Teste: cenário 24.

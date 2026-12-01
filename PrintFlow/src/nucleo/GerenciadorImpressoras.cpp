@@ -7,6 +7,37 @@
 #include "nucleo/Formatacao.hpp"
 #include "nucleo/Relogio.hpp"
 #include "nucleo/Spooler.hpp"
+#include "nucleo/Validacao.hpp"
+
+// Marca uma remoção em andamento até o fim da função, mesmo com exceção (RAII).
+// Deve ser declarada DEPOIS da variável dona das impressoras: o destrutor desta
+// classe roda primeiro e tira o ponteiro da lista antes de o objeto sumir.
+class GerenciadorImpressoras::RemocaoEmAndamento {
+public:
+    explicit RemocaoEmAndamento(GerenciadorImpressoras& dono) : gerenciador(dono) {}
+    ~RemocaoEmAndamento() {
+        if (!iniciada) return;
+        std::lock_guard<std::mutex> trava(gerenciador.mutexRegistro);
+        if (graciosa != nullptr) std::erase(gerenciador.emRemocaoGraciosa, graciosa);
+        gerenciador.remocoesEmAndamento--;
+        gerenciador.cvRemocoes.notify_all();
+    }
+    RemocaoEmAndamento(const RemocaoEmAndamento&) = delete;
+    RemocaoEmAndamento& operator=(const RemocaoEmAndamento&) = delete;
+
+    // Exige 'mutexRegistro' travado.
+    void iniciar(Impressora* impressoraGraciosa = nullptr) {
+        if (impressoraGraciosa != nullptr) gerenciador.emRemocaoGraciosa.push_back(impressoraGraciosa);
+        graciosa = impressoraGraciosa;
+        gerenciador.remocoesEmAndamento++;
+        iniciada = true;
+    }
+
+private:
+    GerenciadorImpressoras& gerenciador;
+    Impressora* graciosa = nullptr;
+    bool iniciada = false;
+};
 
 GerenciadorImpressoras::GerenciadorImpressoras(const Relogio& relogio, Spooler& spooler,
                                                Monitoramento& monitor)
@@ -23,7 +54,16 @@ GerenciadorImpressoras::~GerenciadorImpressoras() {
 // =============================================================================
 int GerenciadorImpressoras::adicionarWorker(const std::string& nome) {
     std::lock_guard<std::mutex> trava(mutexRegistro);
-    if (despachoParado) return 0;
+    return criarWorker(nome);
+}
+
+int GerenciadorImpressoras::primeiroWorkerOuNovo() {
+    std::lock_guard<std::mutex> trava(mutexRegistro);
+    return workers.empty() ? criarWorker("") : workers.front().id;
+}
+
+int GerenciadorImpressoras::criarWorker(const std::string& nome) {
+    if (despachoParado || !validarTexto("nome do worker", nome).empty()) return 0;
 
     Worker worker;
     worker.id = proximoIdWorker++;
@@ -39,6 +79,7 @@ int GerenciadorImpressoras::adicionarWorker(const std::string& nome) {
 
 bool GerenciadorImpressoras::removerWorker(int idWorker) {
     std::vector<std::unique_ptr<Impressora>> impressoras;
+    RemocaoEmAndamento remocao(*this);
     std::string nome;
     {
         std::lock_guard<std::mutex> trava(mutexRegistro);
@@ -48,6 +89,7 @@ bool GerenciadorImpressoras::removerWorker(int idWorker) {
         if (item == workers.end()) return false;
 
         nome = item->nome;
+        remocao.iniciar();  // a partir daqui encerrarImpressoras() espera por nós
         impressoras = std::move(item->impressoras);  // as impressoras saem do registro
         workers.erase(item);
         // Remoção administrativa: trabalhos em andamento voltam para a fila
@@ -76,6 +118,14 @@ bool GerenciadorImpressoras::simularFalhaDoWorker(int idWorker) {
     // perceber (depois de um tempo) é o VerificadorDeSaude.
     worker->falhaSimulada = true;
     for (auto& impressora : worker->impressoras) impressora->definirComunicacao(false);
+    // Impressoras deste worker em remoção graciosa também param de confirmar
+    // páginas. Sem comunicação elas nunca terminariam, então a remoção vira
+    // imediata (mesma regra de solicitarEncerramento).
+    for (Impressora* impressora : emRemocaoGraciosa) {
+        if (impressora->foto().idWorker != idWorker) continue;
+        impressora->definirComunicacao(false);
+        impressora->solicitarEncerramento(MotivoInterrupcao::NENHUM);
+    }
     monitor.registrar(TipoEvento::WORKER_FALHA_SIMULADA, worker->nome,
                       "worker parou de responder (falha simulada): sem heartbeat e sem confirmação de páginas");
     return true;
@@ -93,16 +143,12 @@ bool GerenciadorImpressoras::recuperarWorker(int idWorker) {
     return true;
 }
 
-int GerenciadorImpressoras::idDoPrimeiroWorker() const {
-    std::lock_guard<std::mutex> trava(mutexRegistro);
-    return workers.empty() ? 0 : workers.front().id;
-}
-
 // =============================================================================
 // IMPRESSORAS
 // =============================================================================
 int GerenciadorImpressoras::adicionarImpressora(const std::string& nome, double velocidade, int idWorker) {
-    if (velocidade <= 0.0) return 0;
+    // (NaN e infinito também são recusados: "velocidade <= 0" deixaria NaN passar.)
+    if (!validarVelocidade(velocidade).empty() || !validarTexto("nome da impressora", nome).empty()) return 0;
 
     std::lock_guard<std::mutex> trava(mutexRegistro);
     if (despachoParado) return 0;
@@ -132,6 +178,7 @@ int GerenciadorImpressoras::adicionarImpressora(const std::string& nome, double 
 
 bool GerenciadorImpressoras::removerImpressora(int idImpressora, bool graciosa) {
     std::unique_ptr<Impressora> removida;
+    RemocaoEmAndamento remocao(*this);
     {
         std::lock_guard<std::mutex> trava(mutexRegistro);
         if (despachoParado) return false;
@@ -139,6 +186,8 @@ bool GerenciadorImpressoras::removerImpressora(int idImpressora, bool graciosa) 
             auto item = std::find_if(worker.impressoras.begin(), worker.impressoras.end(),
                                      [&](const std::unique_ptr<Impressora>& i) { return i->id() == idImpressora; });
             if (item != worker.impressoras.end()) {
+                // A partir daqui encerrarImpressoras() sabe desta remoção.
+                remocao.iniciar(graciosa ? item->get() : nullptr);
                 removida = std::move(*item);
                 worker.impressoras.erase(item);
                 break;
@@ -153,13 +202,21 @@ bool GerenciadorImpressoras::removerImpressora(int idImpressora, bool graciosa) 
                                                  : MotivoInterrupcao::REMOCAO_DA_IMPRESSORA);
     }
     // (2) FORA da trava: espera a thread da impressora terminar (join).
-    removida->aguardarTermino();
+    const ResultadoDaSaida saida = removida->aguardarTermino();
 
-    monitor.registrar(TipoEvento::IMPRESSORA_REMOVIDA, "Impressora " + removida->nome(),
-                      graciosa ? "removida (graciosa: terminou o trabalho atual antes de sair)"
-                               : "removida (imediata)");
+    // Uma remoção graciosa pode ser interrompida: encerramento do sistema, falha
+    // pendente ou worker sem comunicação. O evento conta o que aconteceu de fato.
+    std::string mensagem = "removida (imediata)";
+    if (graciosa && saida.desfecho == DesfechoDaSaida::INTERROMPIDO) {
+        mensagem = std::string("removida (graciosa, mas o trabalho atual foi interrompido: ") +
+                   nomeDoMotivo(saida.motivo) + ")";
+    } else if (graciosa) {
+        mensagem = "removida (graciosa: terminou o trabalho atual antes de sair)";
+    }
+    monitor.registrar(TipoEvento::IMPRESSORA_REMOVIDA, "Impressora " + removida->nome(), mensagem);
     return true;
-    // (3) 'removida' é destruída aqui, com a thread já encerrada.
+    // (3) 'remocao' avisa que terminamos; depois 'removida' é destruída, com a
+    //     thread já encerrada.
 }
 
 bool GerenciadorImpressoras::falharImpressora(int idImpressora) {
@@ -313,19 +370,30 @@ void GerenciadorImpressoras::encerrarImpressoras() {
     {
         std::lock_guard<std::mutex> trava(mutexRegistro);
         if (impressorasEncerradas) return;
-        impressorasEncerradas = true;
         despachoParado = true;  // ninguém mais adiciona/remove impressoras
         for (Worker& worker : workers) {
-            for (auto& impressora : worker.impressoras) {
-                impressora->solicitarEncerramento(MotivoInterrupcao::ENCERRAMENTO);
-                todas.push_back(impressora.get());
-            }
+            for (auto& impressora : worker.impressoras) todas.push_back(impressora.get());
+        }
+        impressorasEncerradas = true;
+        for (Impressora* impressora : todas) {
+            impressora->solicitarEncerramento(MotivoInterrupcao::ENCERRAMENTO);
+        }
+        // As que estão em remoção graciosa também são interrompidas: o
+        // encerramento não pode esperar um trabalho longo terminar.
+        for (Impressora* impressora : emRemocaoGraciosa) {
+            impressora->solicitarEncerramento(MotivoInterrupcao::ENCERRAMENTO);
         }
     }
     // join FORA da trava. Os objetos continuam existindo (para o relatório
     // final); só as threads terminam. Ninguém mais remove impressoras porque
     // 'despachoParado' está ligado, então os ponteiros continuam válidos.
     for (Impressora* impressora : todas) impressora->aguardarTermino();
+
+    // Impressoras em remoção: o join é de quem pediu a remoção; aqui só
+    // esperamos. wait() solta 'mutexRegistro', de que elas podem precisar para
+    // terminar. Como nenhuma remoção nova começa, o contador só diminui.
+    std::unique_lock<std::mutex> trava(mutexRegistro);
+    cvRemocoes.wait(trava, [this] { return remocoesEmAndamento == 0; });
 }
 
 // =============================================================================

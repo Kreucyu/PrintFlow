@@ -3,18 +3,56 @@
 ## Como executar
 
 ```sh
-build/printflow --testes        # os 16 cenários; código de saída = número de cenários que falharam
+build/printflow --testes        # os 25 cenários; código de saída = número de cenários que falharam
 build/printflow --cenario 7     # só um cenário
 ```
 No modo interativo: `cenarios` (lista), `cenario 7`, `testes`.
 
 Cada cenário:
-* cria um **PrintFlow novo** (não interfere no sistema do modo interativo);
-* usa relógio rápido (1 s simulado = 5 a 50 ms reais) e heartbeat curto;
-* imprime os eventos ao vivo, explica cada passo (`▸`) e termina com verificações `✔`/`✘`;
-* é **reproduzível**: mesmas entradas e sementes fixas no teste de estresse.
+* cria **objetos novos** (um `PrintFlow` ou só as peças necessárias) e não interfere no sistema do modo
+  interativo;
+* usa relógio rápido (1 s simulado = 2 a 50 ms reais) e heartbeat curto;
+* explica cada passo (`▸`) e termina com verificações `✔`/`✘`, que mostram os valores medidos quando isso
+  ajuda a entender o resultado. Os primeiros cenários também imprimem os eventos ao vivo;
+* usa sempre as mesmas entradas, com semente fixa nos sorteios.
 
-A suíte inteira leva poucas dezenas de segundos.
+A suíte inteira levou cerca de 12 s na última validação (GCC 16.2, Windows 10).
+
+### CTest (build com CMake)
+
+```sh
+ctest --test-dir build --output-on-failure                          # todos os testes
+ctest --test-dir build -R cenario_18 --output-on-failure            # só um
+ctest --test-dir build -R "cenario_(14|17|18|19|20)" --repeat until-fail:100   # 100 vezes cada
+```
+Cada cenário roda em um **processo separado**, com tempo máximo e um por vez (alguns medem tempo). Se um
+travar, o CTest o encerra e continua. Os testes `cli_*` conferem as mensagens para opções inválidas, e
+`catalogo_completo` falha se um cenário novo ficar fora do CTest. Nada disso precisa do Qt. Para não
+registrar os testes, use `-DPRINTFLOW_TESTES=OFF`.
+
+### Sanitizers (opcional, em uma pasta de build separada)
+
+```sh
+cmake -S . -B build-asan -DPRINTFLOW_GUI=OFF -DPRINTFLOW_SANITIZERS=address,undefined
+cmake -S . -B build-tsan -DPRINTFLOW_GUI=OFF -DPRINTFLOW_SANITIZERS=thread
+```
+O build normal não muda. Os sanitizers dependem do compilador:
+* **Linux (GCC ou Clang):** os dois comandos. O TSan não pode ser combinado com o ASan.
+* **Windows com MSYS2:** use o ambiente **CLANG64**, só com `address,undefined`. O pacote `compiler-rt` dele
+  não inclui o TSan. O **GCC** do MSYS2 não traz as bibliotecas dos sanitizers (o linker não encontra
+  `-lasan`, `-ltsan` nem `-lubsan`).
+* **MSVC:** só `address`.
+
+No GCC do MSYS2 dá para usar o UBSan no modo *trap*, que não precisa de biblioteca: em vez de mostrar uma
+mensagem, o programa é interrompido no primeiro comportamento indefinido detectado.
+`_GLIBCXX_ASSERTIONS` também ativa verificações da biblioteca padrão, e `float-cast-overflow` detecta
+conversões inválidas de `double` para inteiro:
+```sh
+cmake -S . -B build-ubsan -DPRINTFLOW_GUI=OFF -DCMAKE_BUILD_TYPE=RelWithDebInfo "-DCMAKE_CXX_FLAGS=-fsanitize=undefined,float-cast-overflow -fsanitize-trap=all -D_GLIBCXX_ASSERTIONS"
+```
+
+Um sanitizer que não está disponível conta como teste **não executado**, e não como aprovado. Mesmo sem
+erros nos testes repetidos, não dá para garantir que não existam condições de corrida.
 
 ## Os cenários
 
@@ -36,6 +74,15 @@ A suíte inteira leva poucas dezenas de segundos.
 | 14 | Encerramento | threads bloqueadas de 6 jeitos diferentes; chama `encerrar()` | termina em < 3 s; processos liberados; nada perdido; trabalho em impressão volta com progresso | encerramento seguro |
 | 15 | Checkpoint (determinístico) | simulação sem threads, cenários A e B | 25,0/35,8/54 e 6,8/23,8/62 **exatos**; J1→A, J2→B, J3→B, J4→A, J5→A | FIFO, fórmulas |
 | 16 | Checkpoint (threads reais) | o sistema completo, relógio 1 s = 50 ms | mesmos números com tolerância (±1 s médias, ±2 s total); mesma atribuição | implementação segue as regras |
+| 17 | Encerramento com spool cheio | capacidade 2 e 8 produtores: passo a passo, com espera de verdade e no sistema completo | valor real de `vagas` em cada passo (8, 7, ... 0), 8 sinais, 8 baixas, motivo das rejeições e `vagas = capacidade − ocupação` no fim | semáforo, corte |
+| 18 | Janelas críticas | força o corte em 4 momentos: antes do registro, entre reservar e inserir, junto com o fim da espera e com o sinal "emprestado" a outra chamada (envio e reenvio da DLQ) | nada entra depois do corte; nenhuma permissão sobra; DLQ intacta; motivo certo | atomicidade, interleavings |
+| 19 | Encerramento sob carga | 20 rodadas com envios, falhas, reparos, reenvios e dois `encerrar()` ao mesmo tempo | trabalhos, ids, páginas, vagas e threads consistentes em todas as rodadas | invariantes |
+| 20 | Ciclo de vida das threads | remoção graciosa, imediata e de worker durante o encerramento; `encerrar()` simultâneo; worker que cai durante uma remoção graciosa | nenhuma thread viva no retorno; ordem dos eventos; progresso preservado | join, variável de condição |
+| 21 | Falhas e remoções concorrentes | falha seguida de remoção, remoção x conclusão, três ações na mesma impressora, `timeoutOffline` < `limiteDegradado` | nenhuma falha se perde; cada trabalho conclui uma vez; worker sem heartbeat não volta sozinho | disputa entre threads |
+| 22 | DLQ concorrente | 8 reenvios do mesmo trabalho; spool cheio; 6 reenvios para 3 vagas | só um reenvio por trabalho; recusas preservam a DLQ e devolvem as vagas | exclusão mútua |
+| 23 | Validação das entradas | limites de cada campo, abaixo, acima, NaN, infinito, estouro, frações, textos e durações enormes | o que é inválido é recusado com campo, valor e regra; os limites são aceitos | robustez |
+| 24 | Log e Prometheus | pasta inexistente, destino em uso ou impossível de substituir, 8 threads exportando, encerramento durante a exportação, falhas periódicas | o arquivo anterior é preservado; sem temporários esquecidos; erros visíveis sem inundar o log | substituição segura |
+| 25 | Desempates | trabalhos com o mesmo número de páginas e impressoras com a mesma velocidade | FIFO e SJF na ordem certa; a impressora de menor id vence o empate | escalonamento |
 
 ## Detalhes que valem explicar
 
@@ -52,18 +99,57 @@ A suíte inteira leva poucas dezenas de segundos.
 * **O que o cenário 14 está provando?** Que existe um caminho de "acordar" para cada tipo de espera: semáforo
   `vagas` (processo), `cv` do processo, `cv` da impressora, semáforo `trabalhosProntos` e `cvImpressoraLivre`
   (escalonador), `cv` do verificador.
+* **Como os cenários 17, 18 e 22 controlam a ordem das threads?** Com **portões**: o `Spooler` avisa quando uma
+  thread chega a um ponto crítico, e o teste pode pará-la ali até liberá-la. Assim, a mesma disputa acontece
+  em toda execução, sem depender de sorte ou de `sleep`. Com as outras threads paradas, o teste mede o
+  semáforo de verdade: pega todas as permissões, conta e devolve.
+* **Os portões podem afetar o uso normal?** Não. O gancho é de cada `Spooler`, começa vazio e só o código de
+  teste em `Cenarios.cpp` pode ligá-lo. Nenhuma opção ou variável global faz isso. Toda pausa tem prazo. O
+  custo no uso normal é verificar, em cada ponto, se o gancho está vazio.
+* **Repetição não é determinismo.** O cenário 19 e as partes A a C do 21 repetem disputas sem controlar a
+  ordem. As partes do 20 que seguram uma thread usam o ouvinte de eventos. Na disputa entre confirmar uma
+  página e interromper, a garantia vem da análise da trava da impressora (doc 06).
+* **E se uma thread travar num teste?** Nos cenários 17 a 22 e 24, as operações que poderiam travar rodam em
+  `Tarefa`s com prazo de 10 s. Se o prazo acabar, o cenário falha e deixa os objetos dela vivos, para não
+  usar memória liberada.
 
 ## Testes da interface gráfica
 
 `build-gui\printflow_gui.exe --autoteste [--capturas <pasta>]` roda sem janela visível e usa as
-**mesmas ações dos botões**. São 66 verificações (74 com as capturas) em duas partes:
-* **Ponte (30):** dados reais nos pacotes, eventos sem perda, GUI sem travar durante um comando demorado,
-  40 comandos em ordem, troca de simulação com destruição da antiga, encerramento.
+**mesmas ações dos botões**. São 84 verificações (92 com as capturas) em três partes:
+* **Ponte (30):** dados reais nos pacotes, eventos sem perda nesse cenário, GUI sem travar durante um comando
+  demorado, 40 comandos em ordem, troca de simulação com destruição da antiga, encerramento.
+* **Robustez (18):** entradas inválidas no diálogo "Novo processo", nova simulação inválida sem derrubar a
+  atual, troca de simulação e fechamento durante uma remoção graciosa, reenvio duplicado e contagem separada
+  dos eventos perdidos no núcleo e descartados pela GUI.
 * **Janela (36):** tabelas e cartões iguais ao núcleo, indicador "Executando...", falha/recuperação de
   worker, filtros de eventos, DLQ e reenvio, página Testes rodando o cenário 15, fechamento seguro.
 
-Na página **Testes** da GUI dá para rodar estes mesmos 16 cenários e ver a saída ao vivo. Eles rodam em
+Na página **Testes** da GUI dá para rodar estes mesmos 25 cenários e ver a saída ao vivo. Eles rodam em
 outro processo (`printflow.exe`) e não interferem na simulação da janela.
+
+## Última validação executada (30/11/2026)
+
+Windows 10, MSYS2 UCRT64, GCC 16.2.0, CMake 4.5.1, Ninja 1.13.2 e Qt 6.12.1:
+
+| Teste | Antes das correções (`cd709b0`) | Depois |
+|---|---|---|
+| Compilação do zero (`-Wall -Wextra -pedantic`) | sem warnings | sem warnings |
+| `--testes`, duas execuções seguidas | 16/16 e 16/16 | 25/25 e 25/25 |
+| CTest (25 cenários, catálogo e 14 opções inválidas da CLI) | não existia | 40/40 |
+| Autoteste da GUI | 66/66 | 84/84 (92/92 com capturas) |
+| 100 repetições do cenário 14 | 100/100 | 100/100 |
+| 100 repetições de cada cenário de 17 a 25 | não existiam | 900/900 |
+| UBSan em modo *trap* + `_GLIBCXX_ASSERTIONS` | não executado | 25/25 em duas execuções e 25/25 com `float-cast-overflow` |
+| `compilar.bat` (g++ do MSYS2) | não executado | sem warnings, 25/25 |
+| ASan e TSan | **não executados** | **não executados** (o GCC do MSYS2 não tem as bibliotecas) |
+
+**Os testes novos detectam os defeitos?** Em uma cópia do projeto, 20 defeitos foram colocados no código, um
+por vez, como inserir um trabalho depois do corte, devolver a permissão baixada ou não esperar uma remoção. O
+cenário correspondente falhou nos **20** casos. Isso mostra que eles detectam **esses** defeitos, não
+qualquer erro possível.
+
+Linux, MSVC e WinLibs não foram testados nessa validação.
 
 ## Se um cenário falhar
 

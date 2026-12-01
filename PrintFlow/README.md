@@ -42,7 +42,8 @@ cmake -S . -B build
 cmake --build build --config Release
 ```
 
-O executável fica em `build/printflow` (ou `build\printflow.exe`).
+O executável fica em `build/printflow` (ou `build\printflow.exe`). Com CMake, os testes também rodam pelo
+CTest (`ctest --test-dir build --output-on-failure`). Detalhes e sanitizers em [docs/08](docs/08_testes.md).
 
 **Interface gráfica (Qt 6, opcional):** veja [docs/14](docs/14_interface_grafica.md). Resumo no Windows:
 ```bat
@@ -52,16 +53,22 @@ compilar_gui.bat
 build-gui\printflow_gui.exe
 ```
 A pasta `build-gui` sai com todas as DLLs e roda em outro Windows sem instalar nada. Se o Qt não estiver
-instalado, o CMake compila só a CLI.
+instalado, o CMake compila só a CLI. O `winget install` acima instala **sem perguntar**; para ver o
+assistente de instalação, acrescente `--interactive --scope user`.
 
 ## 2. Como usar
 
 ```sh
 build/printflow                 # modo interativo
-build/printflow --testes        # executa os 16 cenários (código de saída = nº de falhas)
+build/printflow --testes        # executa os 25 cenários (código de saída = nº de falhas)
 build/printflow --cenario 7     # executa um cenário
 build/printflow --ajuda         # todas as opções (velocidade do relógio, capacidade, etc.)
 ```
+
+Valores inválidos (`1.5` onde se pede um inteiro, `10abc`, `nan`, fora da faixa...) são recusados com uma
+mensagem e código de saída **2**. Se o log ou o arquivo do Prometheus pedido não puder ser gravado, o
+programa avisa e sai com código **3**, em vez de rodar sem ele. Os limites estão em
+[docs/06](docs/06_falhas_e_recuperacao.md#5-validação-das-entradas).
 
 No modo interativo, para uma primeira olhada:
 
@@ -101,6 +108,7 @@ PrintFlow/
 │   │   ├── GerenciadorImpressoras.*   registro de workers/impressoras, entrada e saída
 │   │   ├── VerificadorDeSaude.*       heartbeat dos workers (1 thread)
 │   │   ├── PrintFlow.hpp/.cpp         o "Core": monta, inicia e encerra tudo
+│   │   ├── Validacao.hpp              regras e limites das entradas (CLI, GUI e núcleo)
 │   │   ├── Configuracao.hpp · Relogio.hpp · Formatacao.hpp
 │   ├── monitoramento/                 observabilidade
 │   │   ├── Monitoramento.*            eventos (log) e contadores
@@ -108,7 +116,7 @@ PrintFlow/
 │   │   └── Metricas.*                 métricas + exportação Prometheus
 │   ├── simulacao/SimulacaoDeterministica.*   valida o checkpoint sem threads
 │   ├── interface/                     terminal (InterfaceTerminal) e desenho (Painel)
-│   ├── testes/Cenarios.*              os 16 cenários de teste/demonstração
+│   ├── testes/Cenarios.*              os 25 cenários de teste/demonstração
 │   └── gui/                           interface gráfica Qt 6 (ponte Coletor/Executor, páginas, tema)
 ├── exemplos/deadlock_didatico.cpp     deadlock de verdade, ISOLADO do sistema
 ├── dashboards/                        Prometheus/Grafana (opcional)
@@ -126,7 +134,7 @@ PrintFlow/
 | 05 | [Sincronização](docs/05_sincronizacao.md) | semáforos, mutexes, variáveis de condição, deadlock |
 | 06 | [Falhas e recuperação](docs/06_falhas_e_recuperacao.md) | os 7 cenários de falha, DLQ, backpressure, "pelo menos uma vez" |
 | 07 | [Métricas e observabilidade](docs/07_metricas_e_observabilidade.md) | relógio, fórmulas, validação do checkpoint, Prometheus |
-| 08 | [Testes](docs/08_testes.md) | os 16 cenários e o que cada um prova |
+| 08 | [Testes](docs/08_testes.md) | os 25 cenários, o CTest, os sanitizers e o que cada teste verifica |
 | 09 | [Se eu modificar isso, o que acontece?](docs/09_se_eu_modificar_isso.md) | impacto real de alterações |
 | 10 | [Roteiro de apresentação](docs/10_roteiro_de_apresentacao.md) | o que mostrar, executar e explicar |
 | 11 | [Perguntas do professor](docs/11_perguntas_e_respostas.md) | 43 perguntas com respostas |

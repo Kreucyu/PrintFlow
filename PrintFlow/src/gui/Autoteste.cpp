@@ -1,9 +1,11 @@
 #include "gui/Autoteste.hpp"
 
 #include <algorithm>
+#include <atomic>
 #include <fstream>
 #include <functional>
 #include <iostream>
+#include <limits>
 #include <map>
 #include <set>
 #include <string>
@@ -30,6 +32,9 @@
 #include "gui/paginas/PaginaTestes.hpp"
 #include "gui/paginas/PaginaTrabalhos.hpp"
 #include "gui/paginas/PaginaWorkers.hpp"
+#include "gui/Coletor.hpp"
+#include "gui/Historico.hpp"
+#include "gui/dialogos/Dialogos.hpp"
 #include "interface/Demonstracao.hpp"
 
 namespace {
@@ -344,6 +349,223 @@ void testarPonte(RegistroDoTeste& r) {
 }
 
 // =============================================================================
+// Testes de robustez da ponte: entradas inválidas, troca durante um comando
+// demorado, reenvio duplicado e contagem dos eventos perdidos
+// =============================================================================
+void testarRobustez(RegistroDoTeste& r) {
+    // ----- 1. Diálogo "Novo processo" -----------------------------------------------------
+    r.secao("Robustez 1: o diálogo \"Novo processo\" usa as mesmas regras da CLI");
+    std::vector<PedidoDeImpressao> pedidos;
+    r.verificar(dialogos::lerPedidos("a.pdf 3\nb.pdf 5 1,5", pedidos).isEmpty() && pedidos.size() == 2 &&
+                    pedidos[1].paginas == 5 && pedidos[1].intervaloAntes == 1.5,
+                "aceita páginas inteiras e intervalo com vírgula");
+    bool recusouTodos = true;
+    for (const char* texto : {"", "a.pdf", "a.pdf 0", "a.pdf -1", "a.pdf 1.5", "a.pdf 99999999999", "a.pdf 100001",
+                              "a.pdf 1 -5", "a.pdf 1 nan", "a.pdf 1 inf", "a.pdf 1 1e999", "a.pdf 1 2 3"}) {
+        if (dialogos::lerPedidos(texto, pedidos).isEmpty()) {
+            recusouTodos = false;
+            r.info(std::string("aceitou indevidamente: ") + texto);
+        }
+    }
+    r.verificar(recusouTodos, "recusa páginas e intervalos inválidos, com mensagem");
+
+    PonteNucleo ponte;
+    PacotePtr ultimo;
+    long long recebidos = 0, perdidos = 0, descartados = 0, ultimaSequencia = 0;
+    int simulacaoContada = 0;
+    std::map<int, std::pair<bool, QString>> resultados;
+    std::vector<int> ordem;
+    QObject::connect(&ponte, &PonteNucleo::estadoAtualizado, [&](PacotePtr p) {
+        ultimo = p;
+        if (p->idSimulacao != simulacaoContada) {
+            simulacaoContada = p->idSimulacao;
+            recebidos = perdidos = descartados = ultimaSequencia = 0;
+        }
+        recebidos += static_cast<long long>(p->eventosNovos.size());
+        perdidos += p->eventosPerdidos;
+        descartados += p->eventosDescartados;
+        if (!p->eventosNovos.empty()) ultimaSequencia = p->eventosNovos.back().sequencia;
+    });
+    QObject::connect(&ponte, &PonteNucleo::comandoConcluido, [&](int id, QString, bool ok, QString mensagem) {
+        resultados[id] = {ok, mensagem};
+        ordem.push_back(id);
+    });
+    auto concluiu = [&](int id) { return esperar([&] { return resultados.count(id) > 0; }, 15000); };
+    // Espera o comando terminar e só DEPOIS lê a resposta. Não use
+    // resultados[id] direto nos argumentos de verificar(): a ordem de avaliação
+    // não é definida, e o operador [] criaria uma resposta vazia antes da espera.
+    struct Resposta {
+        bool chegou = false;
+        bool ok = false;
+        QString mensagem;
+    };
+    auto respostaDe = [&](int id) {
+        Resposta resposta;
+        resposta.chegou = concluiu(id);
+        if (resposta.chegou) {
+            resposta.ok = resultados[id].first;
+            resposta.mensagem = resultados[id].second;
+        }
+        return resposta;
+    };
+
+    // ----- 2. Configuração inválida não derruba a simulação atual -------------------------
+    r.secao("Robustez 2: uma nova simulação inválida não derruba a atual");
+    ponte.iniciar(configuracaoRapida());
+    esperar([&] { return ultimo && ultimo->idSimulacao == 1; }, 5000);
+    Configuracao relogioInvalido = configuracaoRapida();
+    relogioInvalido.msReaisPorSegundoSimulado = std::numeric_limits<double>::quiet_NaN();
+    const Resposta semRelogio = respostaDe(ponte.novaSimulacao(relogioInvalido, false));
+    r.verificar(semRelogio.chegou && !semRelogio.ok && semRelogio.mensagem.contains("msReaisPorSegundoSimulado"),
+                "relógio NaN recusado: " + semRelogio.mensagem.toStdString());
+    Configuracao logInvalido = configuracaoRapida();
+    logInvalido.arquivoDeLog = "pasta_que_nao_existe/eventos.log";
+    const Resposta semLog = respostaDe(ponte.novaSimulacao(logInvalido, false));
+    r.verificar(semLog.chegou && !semLog.ok && semLog.mensagem.contains("pasta_que_nao_existe"),
+                "log em pasta inexistente recusado: " + semLog.mensagem.toStdString());
+    const Resposta impressora = respostaDe(ponte.enviarComando("Impressora A", adicionar("A", 2.0)));
+    r.verificar(impressora.chegou && impressora.ok && ponte.simulacoesCriadas().size() == 1 &&
+                    ultimo->idSimulacao == 1 && !ultimo->simulacaoEncerrada,
+                "a simulação #1 continua viva e aceitando comandos");
+
+    // ----- 3. Troca de simulação durante um comando demorado ------------------------------
+    r.secao("Robustez 3: trocar de simulação durante uma remoção graciosa");
+    ponte.enviarComando("Processo longo", criarProcesso("Longo", {{"longo.pdf", 80}}));
+    esperar([&] {
+        const FotoImpressora* a = ultimo ? acharImpressora(*ultimo, "A") : nullptr;
+        return a && a->trabalho.has_value();
+    }, 5000);
+    MedidorDeLatencia latencia;
+    ordem.clear();
+    const int idRemocao = ponte.enviarComando("Remover A (graciosa)", removerPorNome("A", true));
+    Configuracao poucosEventos = configuracaoRapida();
+    poucosEventos.maximoDeEventosGuardados = 50;
+    const int idTroca = ponte.novaSimulacao(poucosEventos, false);
+    latencia.zerar();
+    const Resposta troca = respostaDe(idTroca);
+    const Resposta remocao = respostaDe(idRemocao);
+    r.verificar(troca.chegou && troca.ok && remocao.chegou && remocao.ok &&
+                    ordem == std::vector<int>({idRemocao, idTroca}),
+                "a remoção terminou primeiro e só depois a simulação foi trocada (FIFO)");
+    r.verificar(latencia.maximoMs() < 200, "a GUI não travou (maior travada: " + std::to_string(latencia.maximoMs()) + " ms)");
+    r.verificar(esperar([&] { return ultimo->idSimulacao == 2 && ponte.simulacoesCriadas()[0].expired(); }, 5000),
+                "a simulação #2 assumiu e a #1 foi destruída");
+
+    // ----- 4. Eventos perdidos no núcleo x descartados pela GUI ---------------------------
+    auto gerarEventos = [](int quantidade) {
+        return [quantidade](PrintFlow& sistema) {
+            for (int i = 0; i < quantidade; i++) sistema.monitoramento().registrar(TipoEvento::SISTEMA, "teste", "rajada");
+            return ResultadoComando::sucesso();
+        };
+    };
+    auto contaFecha = [&] { return ultimaSequencia > 0 && recebidos + perdidos + descartados == ultimaSequencia; };
+    r.secao("Robustez 4: nenhum evento some sem ser contado");
+    concluiu(ponte.enviarComando("rajada", gerarEventos(2000)));
+    esperar([&] { return ultimaSequencia >= 2000; }, 5000);
+    r.verificar(contaFecha() && perdidos > 0 && descartados == 0,
+                "núcleo guardando só 50 eventos: " + std::to_string(recebidos) + " recebidos + " + std::to_string(perdidos) +
+                    " perdidos no NÚCLEO = " + std::to_string(ultimaSequencia));
+
+    Configuracao muitosEventos = configuracaoRapida();
+    muitosEventos.maximoDeEventosGuardados = 100000;
+    concluiu(ponte.novaSimulacao(muitosEventos, false));
+    esperar([&] { return ultimo->idSimulacao == 3; }, 5000);
+    const int rajada = static_cast<int>(Coletor::MAXIMO_DE_EVENTOS_ACUMULADOS) * 3;
+    concluiu(ponte.enviarComando("rajada grande", gerarEventos(rajada)));
+    esperar([&] { return ultimaSequencia >= rajada; }, 10000);
+    r.verificar(contaFecha() && perdidos == 0,
+                "rajada acima do limite do Coletor: " + std::to_string(recebidos) + " recebidos + " +
+                    std::to_string(descartados) + " descartados pela GUI = " + std::to_string(ultimaSequencia));
+
+    // O Coletor sozinho, nesta thread e sem timer: os números são sempre os mesmos.
+    auto coletarDe = [](int eventosNoNucleo, int limiteDoNucleo) {
+        Configuracao config = configuracaoRapida();
+        config.maximoDeEventosGuardados = limiteDoNucleo;
+        auto simulacao = std::make_shared<Simulacao>(1, config);
+        for (int i = 0; i < eventosNoNucleo; i++) {
+            simulacao->sistema.monitoramento().registrar(TipoEvento::SISTEMA, "teste", "rajada");
+        }
+        std::atomic<bool> guiOcupada{false};
+        Coletor coletor(1000, guiOcupada);
+        PacotePtr recebido;
+        QObject::connect(&coletor, &Coletor::estadoAtualizado, [&](PacotePtr p) { recebido = p; });
+        coletor.definirSimulacao(simulacao);  // coleta uma vez, na hora
+        return recebido;
+    };
+    const PacotePtr daGui = coletarDe(rajada, 100000);
+    r.verificar(daGui && daGui->eventosDescartados == 10000 && daGui->eventosPerdidos == 0 &&
+                    daGui->eventosNovos.size() == Coletor::MAXIMO_DE_EVENTOS_ACUMULADOS,
+                "15000 eventos de uma vez: 5000 entregues, 10000 descartados pela GUI e 0 perdidos no núcleo");
+    const PacotePtr doNucleo = coletarDe(2000, 50);
+    r.verificar(doNucleo && doNucleo->eventosPerdidos == 1950 && doNucleo->eventosDescartados == 0 &&
+                    doNucleo->eventosNovos.size() == 50,
+                "núcleo guardando só 50 de 2000: 50 entregues, 1950 perdidos no núcleo e 0 descartados pela GUI");
+    Historico historico;
+    PacoteDeEstado pacote;
+    pacote.idSimulacao = 9;
+    pacote.eventosPerdidos = 7;
+    pacote.eventosDescartados = 4;
+    pacote.eventosNovos.resize(Historico::MAXIMO_DE_EVENTOS + 10);
+    historico.registrar(pacote);
+    r.verificar(historico.eventosPerdidos() == 7 && historico.eventosDescartados() == 14 &&
+                    historico.eventos().size() == Historico::MAXIMO_DE_EVENTOS,
+                "o histórico separa os perdidos no núcleo (7) dos descartados pela GUI (4 do Coletor + 10 dele)");
+
+    // ----- 5. Reenvio duplicado -----------------------------------------------------------
+    r.secao("Robustez 5: dois pedidos para reenviar o mesmo trabalho");
+    Configuracao umaFalha = configuracaoRapida();
+    umaFalha.limiteDeFalhas = 1;
+    concluiu(ponte.novaSimulacao(umaFalha, false));
+    concluiu(ponte.enviarComando("Impressora F", adicionar("F", 2.0)));
+    ponte.enviarComando("Processo", criarProcesso("P", {{"fragil.pdf", 200}}));
+    esperar([&] {
+        const FotoImpressora* f = ultimo && ultimo->idSimulacao == 4 ? acharImpressora(*ultimo, "F") : nullptr;
+        return f && f->trabalho.has_value();
+    }, 5000);
+    const FotoImpressora* f = acharImpressora(*ultimo, "F");
+    const int idF = f != nullptr ? f->id : 0;
+    ponte.enviarComando("Falhar F", [idF](PrintFlow& s) {
+        return s.falharImpressora(idF) ? ResultadoComando::sucesso() : ResultadoComando::falha("não falhou");
+    });
+    const bool foiParaDLQ = esperar([&] { return ultimo->foto.spooler.dlq.size() == 1; }, 5000);
+    const int idNaDLQ = foiParaDLQ ? ultimo->foto.spooler.dlq.front().id : 0;
+    auto reenviar = [idNaDLQ](PrintFlow& s) {
+        std::string erro;
+        return s.reenviarDaDLQ(idNaDLQ, erro) ? ResultadoComando::sucesso() : ResultadoComando::falha(qtexto(erro));
+    };
+    const int idReenvio1 = ponte.enviarComando("Reenviar", reenviar);
+    const int idReenvio2 = ponte.enviarComando("Reenviar", reenviar);
+    const Resposta reenvio1 = respostaDe(idReenvio1);
+    const Resposta reenvio2 = respostaDe(idReenvio2);
+    r.verificar(foiParaDLQ && reenvio1.chegou && reenvio1.ok && reenvio2.chegou && !reenvio2.ok &&
+                    reenvio2.mensagem.contains("não está na DLQ"),
+                "o 1º funcionou e o 2º foi recusado: " + reenvio2.mensagem.toStdString());
+    r.verificar(esperar([&] { return ultimo->foto.spooler.dlq.empty() && ultimo->foto.spooler.fila.size() == 1; }, 3000),
+                "o trabalho aparece uma única vez na fila");
+
+    // ----- 6. Fechar durante uma remoção graciosa -----------------------------------------
+    r.secao("Robustez 6: fechar o programa durante uma remoção graciosa");
+    ponte.enviarComando("Reparar F", [idF](PrintFlow& s) {
+        return s.repararImpressora(idF) ? ResultadoComando::sucesso() : ResultadoComando::falha("não reparou");
+    });
+    esperar([&] {
+        const FotoImpressora* atual = acharImpressora(*ultimo, "F");
+        return atual && atual->trabalho.has_value();
+    }, 5000);
+    bool finalizada = false;
+    QObject::connect(&ponte, &PonteNucleo::finalizacaoConcluida, [&] { finalizada = true; });
+    const int idUltima = ponte.enviarComando("Remover F (graciosa)", removerPorNome("F", true));
+    latencia.zerar();
+    ponte.finalizar();
+    r.verificar(esperar([&] { return finalizada; }, 20000) && resultados.count(idUltima) > 0 && resultados[idUltima].first,
+                "a remoção pedida antes terminou e só então o programa finalizou");
+    r.verificar(latencia.maximoMs() < 200, "a GUI não travou (maior travada: " + std::to_string(latencia.maximoMs()) + " ms)");
+    r.verificar(std::all_of(ponte.simulacoesCriadas().begin(), ponte.simulacoesCriadas().end(),
+                            [](const SimulacaoFraca& s) { return s.expired(); }),
+                "todas as simulações foram destruídas");
+}
+
+// =============================================================================
 // Testes da janela (Etapa 4): as mesmas ações dos botões, conferidas na tela
 // =============================================================================
 QString celula(Tabela* tabela, int linha, int coluna) {
@@ -611,6 +833,7 @@ int executarAutoteste(const QString& pastaDeCapturas, const QString& arquivoDeRe
     RegistroDoTeste registro(arquivoDeRelatorio);
     registro.escrever("PrintFlow GUI - autoteste");
     testarPonte(registro);
+    testarRobustez(registro);
     testarJanela(registro);
     if (!pastaDeCapturas.isEmpty()) {
         registro.secao("Capturas de tela");

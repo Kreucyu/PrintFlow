@@ -90,11 +90,20 @@ eventos da thread é o "Receive".
    máximo `weak_ptr` (usado só pelo autoteste para provar que a simulação antiga foi destruída).
 3. **Quem encerra é sempre o Executor, ANTES de soltar a referência.** Assim, a destruição do `PrintFlow`
    (na thread que soltar a última referência) nunca precisa esperar thread nenhuma.
-4. **Troca de simulação:** o Executor encerra a antiga (`encerrar()`, com todos os joins), cria a nova e
-   avisa o Coletor por mensagem. O Coletor solta a antiga e a destruição é imediata.
+4. **Troca de simulação:** o Executor primeiro confere a configuração nova (`PrintFlow::podeIniciar`). Se
+   ela for inválida, recusa o pedido e a simulação atual **continua**. Se for válida, encerra a antiga
+   (`encerrar()`, com todos os joins), cria a nova e avisa o Coletor por mensagem. O Coletor solta a antiga e
+   a destruição é imediata.
 5. **Backpressure entre Coletor e GUI** (`guiOcupada`, atômico): se a GUI ainda está desenhando o pacote
    anterior, o Coletor não manda outro e só acumula os eventos novos. A fila de mensagens da GUI nunca
-   cresce sem limite e nenhum evento é perdido.
+   cresce sem limite. Eventos **podem** ser descartados, mas, enquanto a simulação é observada, sempre são
+   contados, e por quem descartou:
+   * **pelo núcleo** (`eventosPerdidos`): o histórico em memória encheu antes da coleta (padrão: 500);
+   * **pela GUI** (`eventosDescartados`): o Coletor passou de 5.000 eventos acumulados, ou o `Historico`
+     passou de 5.000 guardados.
+
+   Exceção: ao trocar de simulação, o histórico é zerado, e os eventos da antiga que ainda não tinham
+   chegado à tela são descartados com ela, sem contagem.
 6. **Comandos em ordem:** o Executor é uma fila FIFO. A rajada de 40 comandos do autoteste terminou
    exatamente na ordem pedida.
 7. **Fechar a janela:** o `closeEvent` **adia** o fechamento e mostra "Encerrando...". A ponte manda
@@ -105,14 +114,16 @@ eventos da thread é o "Receive".
 
 | Mudança | Onde | Por quê |
 |---|---|---|
-| `eventosDesde(sequencia)` | `Monitoramento` | a GUI busca só os eventos novos, sem perder nenhum |
+| `eventosDesde(sequencia)` | `Monitoramento` | a GUI busca só os eventos novos e percebe quando há lacunas |
 | `categoriaDoEvento(tipo)` | `Monitoramento` | filtros por categoria (mesma classificação para CLI e GUI) |
 | `SaudeGeral` em `Metricas` | `Metricas` (a regra saiu do `Painel` da CLI) | uma única regra OPERANDO/DEGRADADO/OFFLINE |
 | campo `entrouNaDLQEm` | `TrabalhoImpressao` + 1 linha em `Spooler::devolverTrabalho` | horário de entrada na DLQ |
 | `cenarios::informacoes()` | `Cenarios` | a página Testes lista os cenários |
 | `montarDemonstracao()` | `interface/Demonstracao.hpp` | o botão Demo e o comando `demo` montam o mesmo cenário |
 
-**Nenhuma** mudança em semáforos, mutexes, threads, escalonamento ou falhas.
+Para **criar a GUI**, não houve nenhuma mudança em semáforos, mutexes, threads, escalonamento ou falhas. As
+correções de confiabilidade feitas depois (encerramento, validação das entradas, log e Prometheus) estão nos
+docs 02, 05 e 06.
 **Pausa/retomada e mudança de velocidade com a simulação rodando NÃO foram implementadas** (decisão
 "opção B"). A velocidade do relógio é escolhida em "Nova simulação".
 
@@ -132,7 +143,7 @@ eventos da thread é o "Receive".
 | `dialogos/` | formulários: nova impressora/worker/processo, carga, nova simulação, confirmação |
 | `Autoteste` | testes automáticos da ponte e da janela + capturas de tela |
 
-**Tamanho (linhas de código, sem comentários e linhas em branco):** ponte 356 · janela/tema/histórico 685
+**Tamanho na primeira versão da GUI (linhas de código, sem comentários e linhas em branco):** ponte 356 · janela/tema/histórico 685
 · componentes 829 · páginas e diálogos 1.804 · autoteste 537. São **~4.200** no total, mais do que os
 2.500 a 3.000 estimados no plano. **Para a apresentação, o essencial é a ponte (~360 linhas)**: é ali
 que estão as threads, a troca de mensagens e o ciclo de vida. O resto é desenho de tela.
@@ -148,7 +159,7 @@ que estão as threads, a troca de mensagens e o ciclo de vida. O resto é desenh
 | Trabalhos | todos os trabalhos (sem repetir), filtro, busca, detalhes; processos | novo processo, gerar carga (`criarProcesso`) |
 | DLQ | motivo, tentativas, horário, páginas preservadas, eventos | reenviar (`reenviarDaDLQ`) |
 | Eventos | log ao vivo, filtros por categoria, busca, eventos descartados | — |
-| Testes | os 16 cenários da CLI, saída ao vivo | executa `printflow.exe --cenario N` em **outro processo** (`QProcess`) |
+| Testes | os 25 cenários da CLI, saída ao vivo | executa `printflow.exe --cenario N` em **outro processo** (`QProcess`) |
 
 Barra superior: **Demo**, **Nova simulação...** (com configuração e velocidade do relógio) e **Encerrar
 simulação**.
@@ -160,14 +171,20 @@ simulação**.
   pode não aparecer por 250 ms. A tabela de Trabalhos junta os 4 lugares sem repetir. O autoteste espera o
   estado final em vez de olhar um pacote só.
 * **Históricos limitados:** o núcleo guarda os últimos 500 eventos; a GUI guarda até 5.000 e ~3 min de
-  amostras. Se houver lacuna, a página Eventos mostra quantos foram descartados.
+  amostras. A página Eventos mostra **separadamente** quantos foram descartados pelo núcleo e pela GUI.
 * **"Interromper impressora sem contar falha"** não existe no núcleo. A GUI oferece "Simular falha" e
   "Remover".
 * **Página Testes** precisa do `printflow.exe` na mesma pasta da GUI (o `compilar_gui.bat` já faz isso).
 * **Verificação visual:** o autoteste confere dados, ordem, responsividade e encerramento, e as capturas foram
-  conferidas. **Uso com mouse e teclado** (diálogos, cliques) não é coberto por teste automático.
+  conferidas. **Uso com mouse e teclado** (diálogos, cliques) não é coberto por teste automático. A exceção é
+  a leitura dos pedidos do diálogo "Novo processo" (`dialogos::lerPedidos`), testada sem abrir a janela.
 
 ## 10. Validação executada
+
+**Versão atual:** autoteste com **84/84** verificações em várias execuções e **92/92** com capturas. A
+validação completa está no [doc 08](08_testes.md).
+
+**Primeira versão da GUI** (resultados da época):
 
 | Teste | Resultado |
 |---|---|

@@ -4,7 +4,7 @@
 outros dois integrantes.
 
 Antes de tudo (30 min, todos juntos): compilar (`compilar.bat`), rodar `build\printflow.exe --testes` e
-anotar se todos os 16 cenários passaram. Depois `build\printflow.exe`, `demo`, `monitor 20`.
+anotar se todos os 25 cenários passaram. Depois `build\printflow.exe`, `demo`, `monitor 20`.
 
 ---
 

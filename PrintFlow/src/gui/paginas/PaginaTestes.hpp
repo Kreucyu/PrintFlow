@@ -1,6 +1,6 @@
 #pragma once
 // =============================================================================
-// PaginaTestes — executa os 16 cenários de teste já existentes na CLI.
+// PaginaTestes — executa os cenários de teste da CLI (todos os do catálogo).
 //
 // Como? Chamando o próprio printflow.exe como OUTRO PROCESSO (QProcess):
 //     printflow.exe --cenario 7 --sem-cores

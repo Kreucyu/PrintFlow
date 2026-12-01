@@ -36,4 +36,9 @@ bool carga(QWidget* pai, DadosDaCarga& dados);
 bool novaSimulacao(QWidget* pai, Configuracao& configuracao, bool& montarDemonstracao);
 bool confirmar(QWidget* pai, const QString& titulo, const QString& texto, const QString& textoDoBotao);
 
+// Lê o texto do diálogo "Novo processo" (uma linha por arquivo) com as mesmas
+// regras da CLI. Devolve a mensagem de erro, ou vazio se deu certo. É separada
+// da janela para o autoteste poder verificá-la sem ninguém clicar.
+QString lerPedidos(const QString& texto, std::vector<PedidoDeImpressao>& pedidos);
+
 }  // namespace dialogos
