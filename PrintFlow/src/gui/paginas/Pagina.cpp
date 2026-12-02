@@ -1,11 +1,13 @@
 #include "gui/paginas/Pagina.hpp"
 
+#include <QFrame>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QPushButton>
 #include <QSplitter>
 #include <QVBoxLayout>
 
+#include "gui/componentes/CartaoMetrica.hpp"
 #include "gui/componentes/Tabela.hpp"
 
 int Pagina::pedir(const QString& descricao, const QString& sucesso, const QString& falha,
@@ -47,6 +49,24 @@ QHBoxLayout* Pagina::criarBarra(std::initializer_list<QPushButton*> botoes) {
     barra->setSpacing(8);
     for (QPushButton* botao : botoes) barra->addWidget(botao);
     return barra;
+}
+
+QFrame* Pagina::criarPainel(QWidget* pai) {
+    auto* painel = new QFrame(pai);
+    painel->setObjectName("Painel");
+    return painel;
+}
+
+QFrame* Pagina::criarPainelDeCartoes(const QStringList& titulos, std::vector<CartaoMetrica*>& cartoes, QWidget* pai) {
+    auto* painel = criarPainel(pai);
+    auto* layout = new QHBoxLayout(painel);
+    layout->setContentsMargins(16, 12, 16, 12);
+    layout->setSpacing(20);
+    for (const QString& titulo : titulos) {
+        cartoes.push_back(new CartaoMetrica(titulo, painel));
+        layout->addWidget(cartoes.back(), 1);
+    }
+    return painel;
 }
 
 QSplitter* Pagina::criarDivisor(Qt::Orientation orientacao, QWidget* principal, QWidget* secundario) {

@@ -124,6 +124,7 @@ if(PRINTFLOW_GUI)
             src/gui/Tema.cpp
             src/gui/Historico.cpp
             src/gui/componentes/CartaoMetrica.cpp
+            src/gui/componentes/ListaDeNumeros.cpp
             src/gui/componentes/Graficos.cpp
             src/gui/componentes/FaixaDaFila.cpp
             src/gui/componentes/Tabela.cpp

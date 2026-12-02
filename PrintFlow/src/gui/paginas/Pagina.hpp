@@ -2,12 +2,16 @@
 
 #include <functional>
 #include <initializer_list>
+#include <vector>
 
+#include <QStringList>
 #include <QWidget>
 
 #include "gui/Historico.hpp"
 #include "gui/PonteNucleo.hpp"
 
+class CartaoMetrica;
+class QFrame;
 class QHBoxLayout;
 class QLabel;
 class QPushButton;
@@ -39,6 +43,8 @@ protected:
     static QLabel* criarTituloDeSecao(const QString& texto, QWidget* pai);
     static QLabel* criarTextoFraco(const QString& texto, QWidget* pai);
     static QHBoxLayout* criarBarra(std::initializer_list<QPushButton*> botoes);
+    static QFrame* criarPainel(QWidget* pai);
+    static QFrame* criarPainelDeCartoes(const QStringList& titulos, std::vector<CartaoMetrica*>& cartoes, QWidget* pai);
     static QSplitter* criarDivisor(Qt::Orientation orientacao, QWidget* principal, QWidget* secundario);
     QVBoxLayout* criarLayout();
 

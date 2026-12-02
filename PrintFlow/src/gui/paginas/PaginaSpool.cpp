@@ -1,6 +1,6 @@
 #include "gui/paginas/PaginaSpool.hpp"
 
-#include <QGridLayout>
+#include <QFrame>
 #include <QLabel>
 #include <QVBoxLayout>
 
@@ -11,15 +11,9 @@
 #include "gui/componentes/Tabela.hpp"
 
 PaginaSpool::PaginaSpool(PonteNucleo& p, QWidget* pai) : Pagina(p, pai) {
-    auto* grade = new QGridLayout();
-    grade->setSpacing(12);
-    const char* titulos[] = {"Capacidade", "Ocupação atual", "Pico de ocupação", "Aguardando na fila", "Pico da fila",
-                             "Devolvidos à fila"};
-    for (int i = 0; i < 6; i++) {
-        cartoes.push_back(new CartaoMetrica(titulos[i], this));
-        grade->addWidget(cartoes.back(), 0, i);
-        grade->setColumnStretch(i, 1);
-    }
+    auto* painelDeCartoes = criarPainelDeCartoes({"Capacidade", "Ocupação atual", "Pico de ocupação", "Aguardando na fila",
+                                                  "Pico da fila", "Devolvidos à fila"},
+                                                 cartoes, this);
 
     faixa = new FaixaDaFila(this);
 
@@ -28,10 +22,10 @@ PaginaSpool::PaginaSpool(PonteNucleo& p, QWidget* pai) : Pagina(p, pai) {
                        this);
     lista->permitirOrdenacao(false);
     lista->definirMensagemVazia("Fila vazia: nenhum trabalho esperando impressora.");
-    lista->definirColunas({120, 64, 200, 130, 80, 90, 110, 120, 110, 100}, 2);
+    lista->definirColunas({112, 50, 200, 96, 66, 80, 90, 104, 90, 96}, 2);
 
     auto* layout = criarLayout();
-    layout->addLayout(grade);
+    layout->addWidget(painelDeCartoes);
     layout->addWidget(faixa);
     layout->addWidget(criarTextoFraco(
         "A capacidade é o valor inicial do semáforo 'vagas': um trabalho ocupa a vaga do momento em que entra no "
@@ -44,15 +38,15 @@ void PaginaSpool::atualizar(const PacoteDeEstado& pacote) {
     const FotoSpooler& spool = pacote.foto.spooler;
     const Metricas& m = pacote.metricas;
     double ocupacao = spool.capacidade > 0 ? static_cast<double>(spool.ocupacao) / spool.capacidade : 0.0;
-    QColor corOcupacao = ocupacao >= 0.9 ? tema::VERMELHO : ocupacao >= 0.7 ? tema::AMARELO : tema::VERDE;
+    QColor corOcupacao = ocupacao >= 0.9 ? tema::VERMELHO : ocupacao >= 0.7 ? tema::AMARELO : QColor();
 
-    cartoes[0]->definir(QString::number(spool.capacidade), "valor inicial do semáforo 'vagas'", tema::AZUL);
+    cartoes[0]->definir(QString::number(spool.capacidade), "valor inicial do semáforo 'vagas'");
     cartoes[1]->definir(QString("%1 / %2").arg(spool.ocupacao).arg(spool.capacidade),
                         qporcento(ocupacao) + " · fila + imprimindo", corOcupacao);
-    cartoes[2]->definir(QString::number(spool.picoDeOcupacao), "maior ocupação já vista", tema::ROXO);
-    cartoes[3]->definir(QString::number(spool.fila.size()), "trabalhos em PRONTO", tema::AMARELO);
-    cartoes[4]->definir(QString::number(spool.picoDaFila), "maior fila já vista", tema::ROXO);
-    cartoes[5]->definir(QString::number(m.devolvidos), "interrompidos que voltaram", m.devolvidos > 0 ? tema::LARANJA : tema::CINZA);
+    cartoes[2]->definir(QString::number(spool.picoDeOcupacao), "maior ocupação já vista");
+    cartoes[3]->definir(QString::number(spool.fila.size()), "trabalhos em PRONTO");
+    cartoes[4]->definir(QString::number(spool.picoDaFila), "maior fila já vista");
+    cartoes[5]->definir(QString::number(m.devolvidos), "interrompidos que voltaram", m.devolvidos > 0 ? tema::LARANJA : QColor());
 
     std::vector<ItemDaFila> itens;
     std::vector<LinhaDaTabela> linhas;
@@ -71,7 +65,7 @@ void PaginaSpool::atualizar(const PacoteDeEstado& pacote) {
                            celulaInteiro(t.paginasRestantes, retomado ? tema::LARANJA : QColor()),
                            celulaNumero(t.chegada, qinstante(t.chegada)),
                            celulaNumero(pacote.foto.agora - t.entrouNaFilaEm, qsegundos(pacote.foto.agora - t.entrouNaFilaEm)),
-                           celulaTexto(nomeDoEstado(t.estado), tema::corDoTrabalho(t.estado), true),
+                           celulaTexto(nomeDoEstado(t.estado), tema::corDoTrabalho(t.estado)),
                            celulaInteiro(t.interrupcoes, retomado ? tema::LARANJA : QColor())}});
     }
     faixa->definirItens(std::move(itens));

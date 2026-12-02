@@ -14,36 +14,36 @@
 #include "gui/dialogos/Dialogos.hpp"
 
 PaginaImpressoras::PaginaImpressoras(PonteNucleo& p, QWidget* pai) : Pagina(p, pai) {
-    botaoAdicionar = criarBotao("+  Adicionar impressora", "primario", this);
-    botaoRemover = criarBotao("Remover", "perigo", this);
-    botaoGraciosa = criarBotao("Remover (graciosa)", "", this);
+    botaoAdicionar = criarBotao("Adicionar impressora", "primario", this);
     botaoFalha = criarBotao("Simular falha", "", this);
     botaoReparar = criarBotao("Reparar", "", this);
+    botaoGraciosa = criarBotao("Remover (graciosa)", "", this);
+    botaoRemover = criarBotao("Remover", "perigo", this);
 
-    auto* barra = criarBarra({botaoAdicionar, botaoRemover, botaoGraciosa, botaoFalha, botaoReparar});
+    auto* barra = criarBarra({botaoAdicionar, botaoFalha, botaoReparar, botaoGraciosa, botaoRemover});
     barra->addStretch();
 
     lista = new Tabela({"ID", "Nome", "Worker", "Velocidade", "Estado", "Trabalho atual", "Progresso", "Páginas",
                         "Concluídos", "Interrupções", "Utilização", "Comunicação"},
                        this);
     lista->definirMensagemVazia("Nenhuma impressora. Use \"Adicionar impressora\" ou o botão Demo.");
-    lista->definirColunas({40, 100, 80, 84, 120, 170, 74, 64, 80, 90, 76, 110}, 5);
+    lista->definirColunas({40, 96, 80, 80, 108, 160, 72, 64, 80, 90, 76, 110}, 5);
 
-    detalhes = new PainelDetalhes("Selecione uma impressora para ver os detalhes.", this);
+    detalhes = new PainelDetalhes(this);
     graficoDeUtilizacao = new GraficoLinha("Utilização ao longo do tempo", "%", detalhes);
-    graficoDeUtilizacao->setMinimumHeight(170);
     graficoDeUtilizacao->fixarMaximoY(100.0);
     detalhes->areaExtra()->addWidget(graficoDeUtilizacao);
 
     auto* divisor = criarDivisor(Qt::Horizontal, lista, detalhes);
-    divisor->setSizes({840, 380});
+    divisor->setSizes({880, 340});
 
     auto* layout = criarLayout();
     layout->addLayout(barra);
     layout->addWidget(criarTextoFraco(
         "Remover: interrompe na hora; o trabalho volta à fila com as páginas que faltam.   "
         "Graciosa: termina o trabalho atual e depois sai.   "
-        "Simular falha: \"atolamento\"; interrompe e conta como falha (limite da DLQ).", this));
+        "Simular falha: \"atolamento\"; interrompe e conta como falha (limite da DLQ).   "
+        "Selecione uma impressora para ver os detalhes.", this));
     layout->addWidget(divisor, 1);
 
     connect(botaoAdicionar, &QPushButton::clicked, this, [this] {
@@ -131,7 +131,7 @@ void PaginaImpressoras::atualizar(const PacoteDeEstado& pacote) {
                                celulaTexto(qtexto(i.nome), QColor(), true),
                                celulaTexto(qtexto(worker.nome), tema::corDoWorker(worker.estado)),
                                celulaNumero(i.velocidade, qdecimal(i.velocidade) + " pág/s"),
-                               celulaTexto(nomeDoEstado(i.estado), tema::corDaImpressora(i.estado), true),
+                               celulaTexto(nomeDoEstado(i.estado), tema::corDaImpressora(i.estado)),
                                celulaTexto(trabalho),
                                celulaNumero(fracao, progresso),
                                celulaInteiro(i.paginasImpressas),
@@ -186,7 +186,7 @@ void PaginaImpressoras::atualizarDetalhes() {
         {"Comunicação", i->comunicacaoOk ? "ok" : "sem comunicação (worker não responde): páginas não são confirmadas"},
     });
 
-    SerieDoGrafico serie{"utilização", tema::AZUL, {}, true};
+    SerieDoGrafico serie{"utilização", tema::AZUL, {}};
     for (const auto& [tempo, valor] : historico->utilizacaoDaImpressora(i->id)) {
         serie.pontos.emplace_back(tempo, valor * 100.0);
     }

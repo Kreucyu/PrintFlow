@@ -2,6 +2,7 @@
 
 #include <QApplication>
 #include <QFont>
+#include <QLabel>
 #include <QPalette>
 #include <QStyleFactory>
 
@@ -13,36 +14,37 @@ QToolTip { background-color: #22252b; color: #d8d9e0; border: 1px solid #2c3037;
 
 #BarraLateral { background-color: #181b1f; border-right: 1px solid #2c3037; }
 #BarraLateral QLabel { background: transparent; }
-#Logo { font-size: 17pt; font-weight: 700; color: #ffffff; }
-#SubtituloLogo { color: #8e909e; font-size: 9pt; }
-#Navegacao { background: transparent; border: none; outline: 0; font-size: 10.5pt; }
-#Navegacao::item { padding: 9px 14px; margin: 1px 8px; border-radius: 6px; color: #c7c8d1; }
+#Logo { font-size: 16pt; font-weight: 700; color: #ffffff; }
+#Navegacao { background: transparent; border: none; outline: 0; }
+#Navegacao::item { padding: 8px 12px; margin: 1px 8px; border-radius: 6px; color: #c7c8d1; }
 #Navegacao::item:hover { background-color: #22252b; }
 #Navegacao::item:selected { background-color: #1f3a66; color: #ffffff; }
 
 #BarraSuperior { background-color: #111217; border-bottom: 1px solid #2c3037; }
-#TituloDaPagina { font-size: 15pt; font-weight: 600; color: #ffffff; background: transparent; }
-#InfoDaSimulacao { color: #8e909e; background: transparent; }
-#IndicadorDeComando { color: #5794f2; background: transparent; }
+#BarraSuperior QLabel { background: transparent; }
+#TituloDaPagina { font-size: 15pt; font-weight: 600; color: #ffffff; }
+#IndicadorDeComando { color: #5794f2; }
 
-#Painel, #Cartao { background-color: #181b1f; border: 1px solid #2c3037; border-radius: 8px; }
-#Painel QLabel, #Cartao QLabel { background: transparent; }
-#TituloDoCartao { color: #8e909e; font-size: 8.5pt; font-weight: 600; }
-#ValorDoCartao { color: #ffffff; font-size: 20pt; font-weight: 600; }
-#DetalheDoCartao { color: #8e909e; font-size: 8.5pt; }
+#Painel { background-color: #181b1f; border: 1px solid #2c3037; border-radius: 8px; }
+#Painel QLabel { background: transparent; }
 #TituloDeSecao { color: #ffffff; font-size: 11pt; font-weight: 600; background: transparent; }
+#ValorDoCartao { color: #ffffff; font-size: 18pt; font-weight: 600; }
+#TextoForte { color: #ffffff; font-weight: 600; background: transparent; }
 #TextoFraco { color: #8e909e; background: transparent; }
-#Faixa { background-color: #181b1f; border: 1px solid #2c3037; border-radius: 8px; }
+#Transparente { background: transparent; }
 
 QPushButton { background-color: #22252b; border: 1px solid #343842; border-radius: 6px; padding: 6px 14px; color: #d8d9e0; }
 QPushButton:hover { background-color: #2a2e36; border-color: #4a505c; }
 QPushButton:pressed { background-color: #1c1f24; }
+QPushButton:checked { background-color: #2a2e36; border-color: #4a505c; color: #ffffff; }
 QPushButton:disabled { color: #5b5f6a; border-color: #2a2d33; background-color: #1a1c20; }
 QPushButton[tipo="primario"] { background-color: #3d71d9; border-color: #3d71d9; color: #ffffff; }
 QPushButton[tipo="primario"]:hover { background-color: #4a80ea; }
-QPushButton[tipo="perigo"] { background-color: #3a1d22; border-color: #7a2a35; color: #ff8a98; }
-QPushButton[tipo="perigo"]:hover { background-color: #4a2229; }
+QPushButton[tipo="perigo"] { background-color: transparent; border-color: #7a2f33; color: #ef8580; }
+QPushButton[tipo="perigo"]:hover { background-color: #3a1d20; }
 QPushButton[tipo="primario"]:disabled, QPushButton[tipo="perigo"]:disabled { background-color: #1a1c20; border-color: #2a2d33; color: #5b5f6a; }
+QPushButton[tipo="filtro"] { background-color: transparent; color: #8e909e; padding: 4px 10px; }
+QPushButton[tipo="filtro"]:checked { background-color: #2a2e36; border-color: #4a505c; color: #ffffff; }
 
 QTableView { background-color: #181b1f; alternate-background-color: #1c1f24; border: 1px solid #2c3037;
              border-radius: 8px; gridline-color: #2c3037; selection-background-color: #1f3a66; selection-color: #ffffff; }
@@ -73,7 +75,7 @@ QStatusBar { background-color: #181b1f; border-top: 1px solid #2c3037; color: #8
 QStatusBar QLabel { background: transparent; }
 QSplitter::handle { background-color: #111217; }
 QDialog { background-color: #181b1f; }
-QMessageBox { background-color: #181b1f; }
+QDialog QLabel { background: transparent; }
 #Sobreposicao { background-color: rgba(10, 11, 14, 215); }
 #Sobreposicao QLabel { background: transparent; color: #ffffff; font-size: 13pt; }
 )QSS";
@@ -103,6 +105,11 @@ void aplicar(QApplication& aplicacao) {
     aplicacao.setStyleSheet(FOLHA_DE_ESTILO);
 }
 
+void colorirTexto(QLabel* rotulo, const QColor& cor) {
+    const QString estilo = cor.isValid() ? QString("color: %1;").arg(cor.name()) : QString();
+    if (rotulo->styleSheet() != estilo) rotulo->setStyleSheet(estilo);
+}
+
 QColor corDoWorker(EstadoWorker estado) {
     switch (estado) {
         case EstadoWorker::ONLINE:     return VERDE;
@@ -125,7 +132,7 @@ QColor corDaImpressora(EstadoImpressora estado) {
 
 QColor corDoTrabalho(EstadoTrabalho estado) {
     switch (estado) {
-        case EstadoTrabalho::PRONTO:     return AMARELO;
+        case EstadoTrabalho::PRONTO:     return TEXTO_FRACO;
         case EstadoTrabalho::IMPRIMINDO: return AZUL;
         case EstadoTrabalho::CONCLUIDO:  return VERDE;
         case EstadoTrabalho::FALHOU:     return VERMELHO;

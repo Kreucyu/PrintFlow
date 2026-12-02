@@ -12,25 +12,26 @@
 #include "gui/componentes/Tabela.hpp"
 
 PaginaDLQ::PaginaDLQ(PonteNucleo& p, QWidget* pai) : Pagina(p, pai) {
-    botaoReenviar = criarBotao("↻  Reenviar para a fila", "primario", this);
+    botaoReenviar = criarBotao("Reenviar para a fila", "primario", this);
     auto* barra = criarBarra({botaoReenviar});
     barra->addStretch();
 
     lista = new Tabela({"ID", "Arquivo", "Páginas", "Tentativas", "Falhas", "Entrou na DLQ", "Última impressora", "Motivo"},
                        this);
     lista->definirMensagemVazia("DLQ vazia: nenhum trabalho passou do limite de falhas.");
-    lista->definirColunas({56, 130, 100, 80, 60, 104, 120, 280}, 7);
-    detalhes = new PainelDetalhes("Selecione um trabalho da DLQ.", this);
+    lista->definirColunas({56, 120, 96, 80, 60, 100, 120, 190}, 7);
+    detalhes = new PainelDetalhes(this);
 
     auto* divisor = criarDivisor(Qt::Horizontal, lista, detalhes);
-    divisor->setSizes({900, 320});
+    divisor->setSizes({880, 340});
 
     auto* layout = criarLayout();
     layout->addLayout(barra);
     layout->addWidget(criarTextoFraco(
         "Um trabalho vai para a DLQ quando atinge o limite de FALHAS (falha de impressora ou worker OFFLINE). "
         "Remover impressora não conta como falha. Reenviar devolve o trabalho à fila com as falhas zeradas e as "
-        "páginas já confirmadas preservadas; é preciso haver vaga no spool.", this));
+        "páginas já confirmadas preservadas; é preciso haver vaga no spool. Selecione um trabalho da DLQ para ver "
+        "os detalhes.", this));
     layout->addWidget(divisor, 1);
 
     aoClicar(botaoReenviar, lista, [this](int id) { reenviar(id); });

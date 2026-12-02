@@ -77,7 +77,7 @@ private:
     PaginaTestes* paginaTestes;
 
     QLabel* tituloDaPaginaAtual;
-    QLabel* pilulaDaSimulacao;
+    QLabel* estadoDaSimulacao;
     QLabel* infoDaSimulacao;
     QWidget* indicadorDeComando;
     QProgressBar* barraOcupada;

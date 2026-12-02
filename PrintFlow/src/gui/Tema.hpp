@@ -9,6 +9,7 @@
 #include "monitoramento/Monitoramento.hpp"
 
 class QApplication;
+class QLabel;
 
 namespace tema {
 inline const QColor FUNDO = QColor(0x11, 0x12, 0x17);
@@ -20,13 +21,14 @@ inline const QColor TEXTO_FRACO = QColor(0x8e, 0x90, 0x9e);
 inline const QColor AZUL = QColor(0x57, 0x94, 0xf2);
 inline const QColor CIANO = QColor(0x4f, 0xc3, 0xf7);
 inline const QColor VERDE = QColor(0x73, 0xbf, 0x69);
-inline const QColor AMARELO = QColor(0xf2, 0xcc, 0x0c);
-inline const QColor LARANJA = QColor(0xff, 0x98, 0x30);
-inline const QColor VERMELHO = QColor(0xf2, 0x49, 0x5c);
+inline const QColor AMARELO = QColor(0xdd, 0xb6, 0x4a);
+inline const QColor LARANJA = QColor(0xe0, 0x8a, 0x3c);
+inline const QColor VERMELHO = QColor(0xe5, 0x53, 0x4b);
 inline const QColor ROXO = QColor(0xb8, 0x77, 0xd9);
 inline const QColor CINZA = QColor(0x6e, 0x73, 0x80);
 
 void aplicar(QApplication& aplicacao);
+void colorirTexto(QLabel* rotulo, const QColor& cor);
 
 QColor corDoWorker(EstadoWorker estado);
 QColor corDaImpressora(EstadoImpressora estado);

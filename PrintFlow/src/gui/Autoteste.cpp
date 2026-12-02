@@ -22,7 +22,6 @@
 #include "gui/FormatoGui.hpp"
 #include "gui/JanelaPrincipal.hpp"
 #include "gui/PonteNucleo.hpp"
-#include "gui/componentes/CartaoMetrica.hpp"
 #include "gui/componentes/Tabela.hpp"
 #include "gui/paginas/PaginaDLQ.hpp"
 #include "gui/paginas/PaginaDashboard.hpp"
@@ -569,6 +568,7 @@ void testarJanela(RegistroDoTeste& r) {
     r.verificar(esperar([&] { return ultimo != nullptr; }, 5000) && proximaFoto(), "a janela recebeu as fotos do núcleo");
     r.verificar(janela.dashboard()->textoDaSaude() == "OFFLINE",
                 "sem impressoras, o Dashboard mostra OFFLINE (mesma regra da CLI): " + janela.dashboard()->textoDaSaude().toStdString());
+    r.verificar(!janela.dashboard()->graficosVisiveis(), "sem trabalhos, o Dashboard mostra um aviso pequeno no lugar dos gráficos");
 
     r.secao("Janela 2: administrar workers e impressoras pelas páginas");
     r.verificar(ok(janela.workers()->adicionar("worker-2")), "Workers > Adicionar: worker-2 criado");
@@ -590,10 +590,13 @@ void testarJanela(RegistroDoTeste& r) {
     esperar([&] { return ultimo && ultimo->metricas.recebidos == 24; }, 10000);
     janela.irParaPagina(0);
     proximaFoto();
-    r.verificar(janela.dashboard()->cartao(0)->valor() == QString::number(ultimo->metricas.recebidos) &&
-                    janela.dashboard()->cartao(1)->valor() == QString::number(ultimo->metricas.concluidos),
-                "cartões Recebidos/Concluídos = métricas do mesmo pacote (" + janela.dashboard()->cartao(0)->valor().toStdString() +
-                    " / " + janela.dashboard()->cartao(1)->valor().toStdString() + ")");
+    const QString recebidosNoDashboard = janela.dashboard()->valor(PaginaDashboard::RECEBIDOS);
+    const QString concluidosNoDashboard = janela.dashboard()->valor(PaginaDashboard::CONCLUIDOS);
+    r.verificar(recebidosNoDashboard == QString::number(ultimo->metricas.recebidos) &&
+                    concluidosNoDashboard == QString::number(ultimo->metricas.concluidos),
+                "Recebidos/Concluídos do Dashboard = métricas do mesmo pacote (" + recebidosNoDashboard.toStdString() + " / " +
+                    concluidosNoDashboard.toStdString() + ")");
+    r.verificar(janela.dashboard()->graficosVisiveis(), "com trabalhos, os gráficos aparecem no lugar do aviso");
     janela.irParaPagina(4);
     proximaFoto();
     r.verificar(static_cast<size_t>(janela.trabalhos()->tabela()->quantidadeDeLinhas()) == totalDeTrabalhos(*ultimo) &&
@@ -740,10 +743,17 @@ void capturarTelas(RegistroDoTeste& r, const QString& pasta) {
     config.limiteDegradado = 3.0;
     config.timeoutOffline = 8.0;
     config.limiteDeFalhas = 1;
+    auto capturar = [&](const QString& nome) {
+        esperar([&] { return false; }, 400);
+        const QString arquivo = pasta + "/" + nome + ".png";
+        r.verificar(janela.grab().save(arquivo), "captura salva: " + arquivo.toStdString());
+    };
+
     ponte.iniciar(config);
     janela.resize(1440, 900);
     janela.show();
     esperar([&] { return ultimo != nullptr; }, 5000);
+    capturar("00_dashboard_vazio");
     ponte.enviarComando("Demo", [](PrintFlow& s) {
         return montarDemonstracao(s) > 0 ? ResultadoComando::sucesso() : ResultadoComando::falha("demo");
     });
@@ -766,11 +776,18 @@ void capturarTelas(RegistroDoTeste& r, const QString& pasta) {
         if (i == 5 && ultimo && !ultimo->foto.spooler.dlq.empty()) {
             janela.dlq()->tabela()->selecionar(QString::number(ultimo->foto.spooler.dlq.front().id));
         }
-        esperar([&] { return false; }, 400);
-        QString arquivo = pasta + "/" + nomes[i] + ".png";
-        bool salvo = janela.grab().save(arquivo);
-        r.verificar(salvo, std::string("captura salva: ") + arquivo.toStdString());
+        capturar(nomes[i]);
     }
+    janela.irParaPagina(0);
+    janela.dashboard()->mostrarMaisGraficos(true);
+    capturar("09_dashboard_mais_graficos");
+    janela.dashboard()->mostrarMaisGraficos(false);
+    janela.resize(1100, 680);
+    capturar("10_dashboard_1100x680");
+    janela.irParaPagina(3);
+    capturar("11_spool_1100x680");
+    janela.irParaPagina(1);
+    capturar("12_impressoras_1100x680");
     janela.close();
     esperar([&] { return ponte.estaFinalizada(); }, 15000);
 }

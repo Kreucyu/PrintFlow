@@ -14,6 +14,7 @@
 #include <QVBoxLayout>
 
 #include "gui/FormatoGui.hpp"
+#include "gui/Tema.hpp"
 #include "interface/LeituraDeNumeros.hpp"
 #include "nucleo/Validacao.hpp"
 
@@ -46,7 +47,7 @@ struct Esqueleto {
         formulario->setVerticalSpacing(8);
         layout->addLayout(formulario);
         erro = new QLabel(&dialogo);
-        erro->setStyleSheet("color: #f2495c; background: transparent;");
+        tema::colorirTexto(erro, tema::VERMELHO);
         erro->setWordWrap(true);
         erro->hide();
         layout->addWidget(erro);

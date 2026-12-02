@@ -17,17 +17,27 @@ continua sendo uma falha e conta para a DLQ. A remoção ou o encerramento não 
 
 ## 2. Regra de confirmação de páginas (checkpoint por página)
 
-Em `Impressora::executar`:
+Em `Impressora::imprimirPaginas`:
 
 ```cpp
-bool interrompida = cv.wait_until(trava, relogio.instanteReal(prazo), [this] {
-    return pedidoDeInterrupcao != MotivoInterrupcao::NENHUM;
-});
-if (interrompida) break;               // página em andamento NÃO conta
-prazo += duracaoDaPagina;
-if (!comunicacaoOk) continue;          // worker sem comunicação: página NÃO conta
-trabalhoAtual->paginasRestantes--;     // só aqui a página passa a existir
+while (trabalhoAtual->paginasRestantes > 0) {
+    const bool interrompida = cv.wait_until(trava, relogio.instanteReal(prazo), [this] {
+        return pedidoDeInterrupcao != MotivoInterrupcao::NENHUM;
+    });
+    if (interrompida) return;
+
+    prazo += duracaoDaPagina;
+    if (comunicacaoOk) {
+        trabalhoAtual->paginasRestantes--;
+        paginasImpressas++;
+        monitor.contarPaginaImpressa();
+    }
+}
 ```
+
+* `if (interrompida) return;`: a página em andamento **não** conta.
+* `if (comunicacaoOk)`: com o worker sem comunicação, a página **não** conta.
+* `paginasRestantes--`: só aqui a página passa a existir.
 
 **Uma página só é confirmada quando o tempo dela termina sem interrupção e com comunicação.**
 

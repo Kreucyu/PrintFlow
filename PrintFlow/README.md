@@ -58,12 +58,12 @@ assistente de instalação, acrescente `--interactive --scope user`.
 
 ## 2. Como usar
 
-```sh
-build/printflow                 # modo interativo
-build/printflow --testes        # executa os 24 cenários (código de saída = nº de falhas)
-build/printflow --cenario 7     # executa um cenário
-build/printflow --ajuda         # todas as opções (velocidade do relógio, capacidade, etc.)
-```
+| Comando | O que faz |
+|---|---|
+| `build/printflow` | modo interativo |
+| `build/printflow --testes` | executa os 24 cenários (código de saída = nº de falhas) |
+| `build/printflow --cenario 7` | executa um cenário |
+| `build/printflow --ajuda` | todas as opções (velocidade do relógio, capacidade, etc.) |
 
 Valores inválidos (`1.5` onde se pede um inteiro, `10abc`, `nan`, fora da faixa...) são recusados com uma
 mensagem e código de saída **2**. Se o log ou o arquivo do Prometheus pedido não puder ser gravado, o

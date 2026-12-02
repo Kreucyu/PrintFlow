@@ -17,7 +17,7 @@ pelos botões:
 | 4. semáforos | Spool: a ocupação é o semáforo `vagas`; a faixa mostra a ordem FIFO |
 | 6. interrupção | Impressoras > selecionar a que imprime > Remover; Spool mostra "faltam X" em laranja |
 | 7. workers | botão Demo; Workers > worker-2 > Simular falha (veja DEGRADED → OFFLINE) > Recuperar |
-| 8. observabilidade | Dashboard (cartões e gráficos), Eventos (filtro "Falha") |
+| 8. observabilidade | Dashboard (saúde, indicadores, gráficos e "Mostrar mais gráficos"), Eventos (filtro "Falha") |
 | 9. testes | página Testes > Executar todos |
 
 Extra que vale mostrar: clique em "Remover (graciosa)" numa impressora ocupada e mostre que a janela

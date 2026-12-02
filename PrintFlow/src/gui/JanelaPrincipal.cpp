@@ -86,12 +86,12 @@ JanelaPrincipal::JanelaPrincipal(PonteNucleo& p, QWidget* pai) : QMainWindow(pai
 QWidget* JanelaPrincipal::criarBarraLateral() {
     auto* barra = new QFrame(this);
     barra->setObjectName("BarraLateral");
-    barra->setFixedWidth(220);
+    barra->setFixedWidth(232);
 
     auto* logo = new QLabel("PrintFlow", barra);
     logo->setObjectName("Logo");
     auto* subtitulo = new QLabel("Spooling · Sistemas Operacionais", barra);
-    subtitulo->setObjectName("SubtituloLogo");
+    subtitulo->setObjectName("TextoFraco");
 
     navegacao = new QListWidget(barra);
     navegacao->setObjectName("Navegacao");
@@ -101,10 +101,10 @@ QWidget* JanelaPrincipal::criarBarraLateral() {
         if (linha >= 0) irParaPagina(linha);
     });
 
-    auto* rotuloSaude = new QLabel("SAÚDE", barra);
-    rotuloSaude->setObjectName("TituloDoCartao");
+    auto* rotuloSaude = new QLabel("Saúde", barra);
+    rotuloSaude->setObjectName("TextoFraco");
     saudeNoMenu = new QLabel("—", barra);
-    saudeNoMenu->setStyleSheet("font-weight: 700; background: transparent;");
+    saudeNoMenu->setObjectName("TextoForte");
 
     auto* layout = new QVBoxLayout(barra);
     layout->setContentsMargins(0, 18, 0, 16);
@@ -129,9 +129,11 @@ QWidget* JanelaPrincipal::criarBarraSuperior() {
 
     tituloDaPaginaAtual = new QLabel(barra);
     tituloDaPaginaAtual->setObjectName("TituloDaPagina");
-    pilulaDaSimulacao = new QLabel(barra);
+    estadoDaSimulacao = new QLabel(barra);
+    estadoDaSimulacao->setObjectName("TextoFraco");
     infoDaSimulacao = new QLabel(barra);
-    infoDaSimulacao->setObjectName("InfoDaSimulacao");
+    infoDaSimulacao->setObjectName("TextoFraco");
+    infoDaSimulacao->setWordWrap(true);
 
     indicadorDeComando = new QWidget(barra);
     indicadorDeComando->setStyleSheet("background: transparent;");
@@ -164,7 +166,7 @@ QWidget* JanelaPrincipal::criarBarraSuperior() {
     auto* linhaTitulo = new QHBoxLayout();
     linhaTitulo->setSpacing(12);
     linhaTitulo->addWidget(tituloDaPaginaAtual);
-    linhaTitulo->addWidget(pilulaDaSimulacao);
+    linhaTitulo->addWidget(estadoDaSimulacao, 0, Qt::AlignBottom);
     linhaTitulo->addStretch();
     textos->addLayout(linhaTitulo);
     textos->addWidget(infoDaSimulacao);
@@ -208,13 +210,10 @@ void JanelaPrincipal::receberPacote(PacotePtr pacote) {
 void JanelaPrincipal::atualizarBarraSuperior() {
     if (!ultimo) return;
     const bool encerrada = ultimo->simulacaoEncerrada;
-    const QColor cor = encerrada ? tema::CINZA : tema::VERDE;
-    pilulaDaSimulacao->setText(QString("●  SIMULAÇÃO #%1 · %2").arg(ultimo->idSimulacao).arg(encerrada ? "ENCERRADA" : "RODANDO"));
-    pilulaDaSimulacao->setStyleSheet(
-        QString("color: %1; border: 1px solid %1; border-radius: 10px; padding: 2px 10px; font-weight: 600; "
-                "font-size: 9pt; background: transparent;").arg(cor.name()));
+    estadoDaSimulacao->setText(QString("Simulação #%1 · %2").arg(ultimo->idSimulacao).arg(encerrada ? "ENCERRADA" : "RODANDO"));
+    tema::colorirTexto(estadoDaSimulacao, encerrada ? tema::AMARELO : QColor());
     const Configuracao& c = ultimo->configuracao;
-    infoDaSimulacao->setText(QString("t = %1 s simulados   ·   relógio: 1 s simulado = %2 ms   ·   %3   ·   capacidade do spool: %4")
+    infoDaSimulacao->setText(QString("t = %1 s simulados  ·  relógio: 1 s simulado = %2 ms  ·  %3  ·  capacidade do spool: %4")
                                  .arg(qdecimal(ultimo->foto.agora), qdecimal(c.msReaisPorSegundoSimulado, 0),
                                       nomeDaPolitica(c.politica))
                                  .arg(c.capacidadeDoSpool));
@@ -240,7 +239,7 @@ void JanelaPrincipal::atualizarMenu() {
 
     const QColor corSaude = ultimo->simulacaoEncerrada ? tema::CINZA : tema::corDaSaude(m.saude);
     saudeNoMenu->setText("●  " + QString(ultimo->simulacaoEncerrada ? "ENCERRADA" : nomeDaSaude(m.saude)));
-    saudeNoMenu->setStyleSheet(QString("font-weight: 700; background: transparent; color: %1;").arg(corSaude.name()));
+    tema::colorirTexto(saudeNoMenu, corSaude);
 }
 
 void JanelaPrincipal::mostrarAtividade(int pendentes, const QString& emExecucao) {
@@ -258,7 +257,7 @@ void JanelaPrincipal::mostrarResultado(const QString& descricao, bool ok, const 
     QString texto = (ok ? "✔  " : "✘  ") + descricao;
     if (!mensagem.isEmpty()) texto += "  —  " + mensagem;
     mensagemDeStatus->setText(texto);
-    mensagemDeStatus->setStyleSheet(QString("background: transparent; color: %1;").arg((ok ? tema::VERDE : tema::VERMELHO).name()));
+    tema::colorirTexto(mensagemDeStatus, ok ? tema::VERDE : tema::VERMELHO);
 }
 
 bool JanelaPrincipal::indicadorDeComandoVisivel() const {

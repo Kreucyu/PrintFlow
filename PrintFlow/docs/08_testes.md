@@ -2,10 +2,11 @@
 
 ## Como executar
 
-```sh
-build/printflow --testes        # os 24 cenários; código de saída = número de cenários que falharam
-build/printflow --cenario 7     # só um cenário
-```
+| Comando | O que faz |
+|---|---|
+| `build/printflow --testes` | os 24 cenários; código de saída = número de cenários que falharam |
+| `build/printflow --cenario 7` | só um cenário |
+
 No modo interativo: `cenarios` (lista), `cenario 7`, `testes`.
 
 Cada cenário:
@@ -22,11 +23,10 @@ A suíte inteira levou cerca de 11 s na última validação (GCC 16.2, Windows 1
 
 ### CTest (build com CMake)
 
-```sh
-ctest --test-dir build --output-on-failure                          # todos os testes
-ctest --test-dir build -R cenario_18 --output-on-failure            # só um
-ctest --test-dir build -R "cenario_(14|17|18|19|20|21)" --repeat until-fail:100   # 100 vezes cada
-```
+* todos os testes: `ctest --test-dir build --output-on-failure`
+* só um: `ctest --test-dir build -R cenario_18 --output-on-failure`
+* 100 vezes cada: `ctest --test-dir build -R "cenario_(14|17|18|19|20|21)" --repeat until-fail:100`
+
 Cada cenário roda em um **processo separado**, com tempo máximo e um por vez (alguns medem tempo). Se um
 travar, o CTest o encerra e continua. Os testes `cli_*` conferem as mensagens para opções inválidas, e
 `catalogo_completo` falha se um cenário novo ficar fora do CTest. Nada disso precisa do Qt. Para não
@@ -114,19 +114,37 @@ erros nos testes repetidos, não dá para garantir que não existam condições 
 ## Testes da interface gráfica
 
 `build-gui\printflow_gui.exe --autoteste [--capturas <pasta>]` roda sem janela visível e usa as
-**mesmas ações dos botões**. São 84 verificações (92 com as capturas) em três partes:
+**mesmas ações dos botões**. São 86 verificações (99 com as 13 capturas) em três partes:
 * **Ponte (30):** dados reais nos pacotes, eventos sem perda nesse cenário, GUI sem travar durante um comando
   demorado, 40 comandos em ordem, troca de simulação com destruição da antiga, encerramento.
 * **Robustez (18):** entradas inválidas no diálogo "Novo processo", nova simulação inválida sem derrubar a
   atual, troca de simulação e fechamento durante uma remoção graciosa, reenvio duplicado e contagem separada
   dos eventos perdidos no núcleo e descartados pela GUI.
-* **Janela (36):** tabelas e cartões iguais ao núcleo, indicador "Executando...", falha/recuperação de
+* **Janela (38):** tabelas e números do Dashboard iguais ao núcleo, aviso no lugar dos gráficos enquanto
+  não há trabalhos e gráficos de volta quando eles chegam, indicador "Executando...", falha/recuperação de
   worker, filtros de eventos, DLQ e reenvio, página Testes rodando o cenário 15, fechamento seguro.
 
 Na página **Testes** da GUI dá para rodar estes mesmos 24 cenários e ver a saída ao vivo. Eles rodam em
 outro processo (`printflow.exe`) e não interferem na simulação da janela.
 
-## Última validação executada (01/12/2026)
+## Validação da v3.0 (02/12/2026)
+
+A v3.0 mudou só a aparência da GUI e o autoteste. O núcleo, a CLI e a ponte (Coletor, Executor e
+PonteNucleo) não mudaram. O ambiente é o mesmo da validação anterior.
+
+| Teste | Resultado |
+|---|---|
+| Compilação do zero com a GUI (`-Wall -Wextra -pedantic`) | sem warnings |
+| CTest (24 cenários, catálogo e 14 testes da CLI) | 39/39 |
+| Autoteste da GUI | 86/86 em 5 execuções |
+| Autoteste com capturas | 99/99; as 13 capturas foram conferidas visualmente |
+| `compilar_gui.bat` numa cópia do projeto | sem warnings; a pasta gerada passou no autoteste (86/86) com o MSYS2 fora do PATH |
+
+Como o núcleo e a CLI não mudaram, estes testes **não foram repetidos** na v3.0: 100 repetições dos
+cenários, UBSan, `compilar.bat`, códigos de saída da CLI e Prometheus. ASan e TSan continuam sem execução.
+O uso da janela com mouse e teclado, incluindo os diálogos, não foi testado.
+
+## Validação completa anterior (01/12/2026)
 
 Windows 10, MSYS2 UCRT64, GCC 16.2.0, CMake 4.5.1, Ninja 1.13.2 e Qt 6.12.1:
 

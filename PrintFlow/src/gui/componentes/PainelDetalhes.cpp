@@ -3,38 +3,34 @@
 #include <QGridLayout>
 #include <QLabel>
 #include <QPlainTextEdit>
+#include <QScrollArea>
 #include <QVBoxLayout>
 
 #include "gui/FormatoGui.hpp"
 #include "gui/Tema.hpp"
 
-PainelDetalhes::PainelDetalhes(const QString& mensagemQuandoVazio, QWidget* pai) : QFrame(pai) {
+PainelDetalhes::PainelDetalhes(QWidget* pai) : QFrame(pai) {
     setObjectName("Painel");
     setMinimumWidth(300);
 
-    mensagemVazio = new QLabel(mensagemQuandoVazio, this);
-    mensagemVazio->setObjectName("TextoFraco");
-    mensagemVazio->setAlignment(Qt::AlignCenter);
-    mensagemVazio->setWordWrap(true);
-
-    conteudo = new QWidget(this);
-    conteudo->setStyleSheet("background: transparent;");
+    conteudo = new QWidget();
+    conteudo->setObjectName("Transparente");
     titulo = new QLabel(conteudo);
     titulo->setObjectName("TituloDeSecao");
-    titulo->setStyleSheet("font-size: 14pt;");
     estado = new QLabel(conteudo);
+    estado->setObjectName("TextoForte");
     grade = new QGridLayout();
     grade->setHorizontalSpacing(14);
     grade->setVerticalSpacing(6);
     extra = new QVBoxLayout();
-    auto* tituloEventos = new QLabel("EVENTOS RECENTES", conteudo);
-    tituloEventos->setObjectName("TituloDoCartao");
+    auto* tituloEventos = new QLabel("Eventos recentes", conteudo);
+    tituloEventos->setObjectName("TituloDeSecao");
     eventos = new QPlainTextEdit(conteudo);
     eventos->setReadOnly(true);
-    eventos->setMinimumHeight(120);
+    eventos->setMinimumHeight(90);
 
     auto* layoutConteudo = new QVBoxLayout(conteudo);
-    layoutConteudo->setContentsMargins(0, 0, 0, 0);
+    layoutConteudo->setContentsMargins(16, 14, 16, 14);
     layoutConteudo->setSpacing(10);
     layoutConteudo->addWidget(titulo);
     layoutConteudo->addWidget(estado);
@@ -43,24 +39,28 @@ PainelDetalhes::PainelDetalhes(const QString& mensagemQuandoVazio, QWidget* pai)
     layoutConteudo->addWidget(tituloEventos);
     layoutConteudo->addWidget(eventos, 1);
 
+    auto* rolagem = new QScrollArea(this);
+    rolagem->setObjectName("Transparente");
+    rolagem->viewport()->setObjectName("Transparente");
+    rolagem->setFrameShape(QFrame::NoFrame);
+    rolagem->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    rolagem->setWidgetResizable(true);
+    rolagem->setWidget(conteudo);
     auto* layout = new QVBoxLayout(this);
-    layout->setContentsMargins(16, 14, 16, 14);
-    layout->addWidget(mensagemVazio, 1);
-    layout->addWidget(conteudo, 1);
-    mostrarVazio();
+    layout->setContentsMargins(1, 1, 1, 1);
+    layout->addWidget(rolagem);
+    hide();
 }
 
 void PainelDetalhes::mostrarVazio() {
-    conteudo->hide();
-    mensagemVazio->show();
+    hide();
 }
 
 void PainelDetalhes::definirCabecalho(const QString& texto, const QString& textoEstado, const QColor& cor) {
-    mensagemVazio->hide();
-    conteudo->show();
+    show();
     titulo->setText(texto);
     estado->setText("●  " + textoEstado);
-    estado->setStyleSheet(QString("color: %1; font-weight: 600;").arg(cor.name()));
+    tema::colorirTexto(estado, cor);
 }
 
 void PainelDetalhes::definirCampos(const std::vector<std::pair<QString, QString>>& campos) {

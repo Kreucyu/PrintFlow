@@ -26,28 +26,28 @@ QString explicacaoDoEstado(EstadoWorker estado, int heartbeatsParaRecuperar) {
 }
 
 PaginaWorkers::PaginaWorkers(PonteNucleo& p, QWidget* pai) : Pagina(p, pai) {
-    botaoAdicionar = criarBotao("+  Adicionar worker", "primario", this);
-    botaoRemover = criarBotao("Remover", "perigo", this);
+    botaoAdicionar = criarBotao("Adicionar worker", "primario", this);
     botaoFalha = criarBotao("Simular falha", "", this);
     botaoRecuperar = criarBotao("Recuperar", "", this);
-    auto* barra = criarBarra({botaoAdicionar, botaoRemover, botaoFalha, botaoRecuperar});
+    botaoRemover = criarBotao("Remover", "perigo", this);
+    auto* barra = criarBarra({botaoAdicionar, botaoFalha, botaoRecuperar, botaoRemover});
     barra->addStretch();
 
     lista = new Tabela({"ID", "Nome", "Estado", "Heartbeat", "Capacidade", "Impressoras", "Trabalhos ativos", "Falha simulada"}, this);
     lista->definirMensagemVazia("Nenhum worker.");
-    lista->definirColunas({40, 110, 104, 96, 96, 200, 116, 110}, 5);
+    lista->definirColunas({40, 110, 104, 96, 96, 140, 116, 110}, 5);
 
-    detalhes = new PainelDetalhes("Selecione um worker para ver os detalhes.", this);
+    detalhes = new PainelDetalhes(this);
 
     auto* divisor = criarDivisor(Qt::Horizontal, lista, detalhes);
-    divisor->setSizes({840, 380});
+    divisor->setSizes({880, 340});
 
     auto* layout = criarLayout();
     layout->addLayout(barra);
     layout->addWidget(criarTextoFraco(
         "Simular falha: o worker para de mandar heartbeat e suas impressoras param de confirmar páginas. "
         "O verificador de saúde percebe pelo atraso: ONLINE → DEGRADED → OFFLINE (trabalhos voltam à fila). "
-        "Recuperar: os heartbeats voltam → RECOVERING → ONLINE.", this));
+        "Recuperar: os heartbeats voltam → RECOVERING → ONLINE. Selecione um worker para ver os detalhes.", this));
     layout->addWidget(divisor, 1);
 
     connect(botaoAdicionar, &QPushButton::clicked, this, [this] {
@@ -113,13 +113,12 @@ void PaginaWorkers::atualizar(const PacoteDeEstado& pacote) {
         linhas.push_back({QString::number(w.id),
                           {celulaInteiro(w.id),
                            celulaTexto(qtexto(w.nome), QColor(), true),
-                           celulaTexto(nomeDoEstado(w.estado), tema::corDoWorker(w.estado), true),
+                           celulaTexto(nomeDoEstado(w.estado), tema::corDoWorker(w.estado)),
                            celulaNumero(w.atrasoDoHeartbeat, "há " + qsegundos(w.atrasoDoHeartbeat), corDoAtraso),
                            celulaNumero(w.capacidade, qdecimal(w.capacidade) + " pág/s"),
                            celulaTexto(nomes.isEmpty() ? QString("(nenhuma)") : QString("%1: %2").arg(nomes.size()).arg(nomes.join(", "))),
                            celulaInteiro(w.trabalhosAtivos),
-                           celulaTexto(w.falhaSimulada ? "SIM" : "não", w.falhaSimulada ? tema::VERMELHO : tema::TEXTO_FRACO,
-                                       w.falhaSimulada)}});
+                           celulaTexto(w.falhaSimulada ? "SIM" : "não", w.falhaSimulada ? tema::VERMELHO : tema::TEXTO_FRACO)}});
     }
     lista->atualizar(std::move(linhas));
     atualizarBotoes();

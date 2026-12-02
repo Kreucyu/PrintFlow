@@ -18,12 +18,12 @@
 namespace {
 Celula celulaDoResultado(ResultadoDoCenario resultado) {
     switch (resultado) {
-        case ResultadoDoCenario::RODANDO: return celulaTexto("⏳ rodando", tema::AZUL, true);
-        case ResultadoDoCenario::PASSOU:  return celulaTexto("✔ passou", tema::VERDE, true);
+        case ResultadoDoCenario::RODANDO: return celulaTexto("rodando", tema::AZUL);
+        case ResultadoDoCenario::PASSOU:  return celulaTexto("✔ passou", tema::VERDE);
         case ResultadoDoCenario::FALHOU:  return celulaTexto("✘ falhou", tema::VERMELHO, true);
         case ResultadoDoCenario::NAO_EXECUTADO: break;
     }
-    return celulaTexto("—", tema::TEXTO_FRACO, true);
+    return celulaTexto("—", tema::TEXTO_FRACO);
 }
 }
 
@@ -39,7 +39,7 @@ PaginaTestes::PaginaTestes(PonteNucleo& p, QWidget* pai) : Pagina(p, pai) {
     connect(processo, &QProcess::readyRead, this, &PaginaTestes::lerSaida);
     connect(processo, &QProcess::finished, this, &PaginaTestes::aoTerminar);
 
-    botaoExecutar = criarBotao("▶  Executar selecionado", "primario", this);
+    botaoExecutar = criarBotao("Executar selecionado", "primario", this);
     botaoTodos = criarBotao("Executar todos", "", this);
     botaoCancelar = criarBotao("Cancelar", "perigo", this);
     situacao = new QLabel(this);
@@ -50,7 +50,7 @@ PaginaTestes::PaginaTestes(PonteNucleo& p, QWidget* pai) : Pagina(p, pai) {
 
     lista = new Tabela({"Nº", "Cenário", "Conceitos", "Resultado"}, this);
     lista->permitirOrdenacao(false);
-    lista->definirColunas({44, 260, 300, 110}, 2);
+    lista->definirColunas({44, 260, 240, 110}, 2);
     saida = new QPlainTextEdit(this);
     saida->setReadOnly(true);
     saida->setPlaceholderText("A saída do teste aparece aqui, ao vivo.");

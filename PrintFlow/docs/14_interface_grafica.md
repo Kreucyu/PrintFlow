@@ -19,7 +19,8 @@ C:\msys64\usr\bin\bash.exe -lc "pacman -S --needed mingw-w64-ucrt-x86_64-gcc min
 computador com Windows e roda **sem instalar nada** (as DLLs do Qt e do GCC já estão lá).
 
 **Autoteste (sem janela visível):** `build-gui\printflow_gui.exe --autoteste` (gera `autoteste_gui.txt`).
-Com `--capturas <pasta>` ele também salva um PNG de cada página.
+Com `--capturas <pasta>` ele também salva 13 PNGs: o Dashboard ainda sem trabalhos, as 8 páginas, o
+Dashboard com os gráficos extras abertos e Dashboard, Spool e Impressoras com a janela em 1100×680.
 
 A CLI sozinha continua compilando com `compilar.bat` (WinLibs, sem Qt), exatamente como antes.
 
@@ -138,15 +139,15 @@ docs 02, 05 e 06.
 | `Executor` | thread que executa comandos em ordem; dono da simulação |
 | `PonteNucleo` | único ponto de contato GUI ↔ núcleo; cria as threads; coordena o encerramento |
 | `Historico` | amostras dos pacotes para os gráficos ao longo do tempo (não calcula métricas) |
-| `Tema` | cores por estado e folha de estilo escura |
+| `Tema` | cores por estado, folha de estilo escura e os três tipos de botão (primário, normal e perigo) |
 | `JanelaPrincipal` | navegação, barra superior, indicador "Executando...", status, fechamento seguro |
-| `componentes/` | `CartaoMetrica`, `GraficoLinha/Barras/Rosca` (QPainter), `FaixaDaFila`, `Tabela`, `PainelDetalhes` |
+| `componentes/` | `CartaoMetrica`, `ListaDeNumeros`, `GraficoLinha/Barras/Rosca` (QPainter), `FaixaDaFila`, `Tabela`, `PainelDetalhes` |
 | `paginas/` | Dashboard, Impressoras, Workers, Spool, Trabalhos, DLQ, Eventos, Testes |
 | `dialogos/` | formulários: nova impressora/worker/processo, carga, nova simulação, confirmação |
 | `Autoteste` | testes automáticos da ponte e da janela + capturas de tela |
 
-**Tamanho (linhas de código, sem linhas em branco):** ponte 336 · janela/tema/histórico 700 · componentes
-830 · páginas e diálogos 1.726 · autoteste 737. São **~4.300** no total. **Para a apresentação, o
+**Tamanho (linhas de código, sem linhas em branco):** ponte 336 · janela/tema/histórico 707 · componentes
+881 · páginas e diálogos 1.752 · autoteste 753. São **~4.400** no total. **Para a apresentação, o
 essencial é a ponte (~340 linhas)**: é ali que estão as threads, a troca de mensagens e o ciclo de vida.
 O resto é desenho de tela.
 
@@ -154,7 +155,7 @@ O resto é desenho de tela.
 
 | Página | Mostra | Ações (método do núcleo) |
 |---|---|---|
-| Dashboard | saúde, 10 cartões, concluídos/throughput/fila ao longo do tempo, estados (rosca), utilização por impressora | — |
+| Dashboard | saúde, 4 indicadores, fila e concluídos ao longo do tempo, "Outros números"; throughput, estados (rosca) e utilização por impressora em "Mostrar mais gráficos" | — |
 | Impressoras | tabela, detalhes, utilização no tempo, eventos da impressora | adicionar, remover, remover graciosa, simular falha, reparar |
 | Workers | estado, heartbeat, capacidade, impressoras, histórico de quedas/recuperações (dos eventos) | adicionar, remover, simular falha, recuperar |
 | Spool | fila na ordem do núcleo (sem reordenar), faixa FIFO, ocupação do semáforo `vagas` | — (só observa) |
@@ -164,7 +165,29 @@ O resto é desenho de tela.
 | Testes | os 24 cenários da CLI, saída ao vivo | executa `printflow.exe --cenario N` em **outro processo** (`QProcess`) |
 
 Barra superior: **Demo**, **Nova simulação...** (com configuração e velocidade do relógio) e **Encerrar
-simulação**.
+simulação**. Abaixo do menu lateral fica a saúde atual, visível em qualquer página.
+
+**Organização visual.** O Dashboard segue esta ordem, de cima para baixo:
+1. **Saúde do sistema:** o estado (OPERANDO, DEGRADADO, OFFLINE ou ENCERRADA) e uma frase com o motivo. Em
+   DEGRADADO, a frase diz quantos workers estão fora de ONLINE, quantas impressoras têm falha e quantos
+   trabalhos estão na DLQ.
+2. **Quatro indicadores:** ocupação do spool, concluídos, throughput e espera média.
+3. **Dois gráficos:** fila e trabalhos pendentes, e trabalhos concluídos. Enquanto não chega nenhum
+   trabalho, um aviso de uma linha ocupa o lugar deles.
+4. **Outros números:** recebidos, rejeitados, na DLQ, retorno médio, pico da fila, páginas impressas,
+   utilização média, workers e impressoras.
+5. **"Mostrar mais gráficos":** abre throughput, estados (rosca) e utilização por impressora.
+
+Regras visuais comuns a todas as páginas:
+* **Cores:** números e textos são neutros. A cor forte fica para os botões principais, a seleção e o
+  que pede atenção. A ocupação do spool fica amarela a partir de 70% e vermelha a partir de 90%.
+  Rejeitados, devolvidos e páginas que faltam ficam laranja. DLQ, falha e OFFLINE ficam vermelhos. Nas
+  tabelas, cada estado mantém a sua cor, mas sem negrito.
+* **Botões:** o primário é azul e preenchido, o normal é cinza escuro com borda, e o destrutivo tem fundo
+  transparente com borda e texto vermelhos. As confirmações continuam as mesmas.
+* **Painel de detalhes** (Impressoras, Workers, DLQ): aparece só quando há uma linha selecionada e rola
+  quando o conteúdo não cabe.
+* **Sem ícones, animações, gradientes ou sombras.**
 
 ## 9. Limitações (ditas com honestidade)
 
@@ -177,14 +200,18 @@ simulação**.
 * **"Interromper impressora sem contar falha"** não existe no núcleo. A GUI oferece "Simular falha" e
   "Remover".
 * **Página Testes** precisa do `printflow.exe` na mesma pasta da GUI (o `compilar_gui.bat` já faz isso).
+* **Tabelas largas em janelas estreitas:** em cada tabela, uma coluna de texto (Arquivo, Trabalho atual,
+  Motivo, Mensagem...) ocupa o espaço que sobra. Quando a janela fica menor que a soma das colunas, essa coluna volta
+  à largura configurada e aparece uma barra de rolagem horizontal, em vez de cortar o texto. Isso ainda
+  acontece em Impressoras com os detalhes abertos e em Trabalhos com a janela no tamanho mínimo.
 * **Verificação visual:** o autoteste confere dados, ordem, responsividade e encerramento, e as capturas foram
   conferidas. **Uso com mouse e teclado** (diálogos, cliques) não é coberto por teste automático. A exceção é
   a leitura dos pedidos do diálogo "Novo processo" (`dialogos::lerPedidos`), testada sem abrir a janela.
 
 ## 10. Validação executada
 
-**Versão atual:** autoteste com **84/84** verificações em várias execuções e **92/92** com capturas. A
-validação completa está no [doc 08](08_testes.md).
+**Versão atual:** autoteste com **86/86** verificações em 5 execuções e **99/99** com as 13
+capturas, conferidas visualmente. A validação completa está no [doc 08](08_testes.md).
 
 **Primeira versão da GUI** (resultados da época):
 

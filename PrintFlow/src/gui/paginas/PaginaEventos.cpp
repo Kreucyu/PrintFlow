@@ -23,14 +23,9 @@ PaginaEventos::PaginaEventos(PonteNucleo& p, QWidget* pai) : Pagina(p, pai) {
                                           CategoriaEvento::FALHA, CategoriaEvento::RECUPERACAO, CategoriaEvento::PROCESSO,
                                           CategoriaEvento::SISTEMA};
     for (CategoriaEvento categoria : categorias) {
-        auto* chip = new QPushButton(nomeDaCategoria(categoria), this);
+        auto* chip = criarBotao(nomeDaCategoria(categoria), "filtro", this);
         chip->setCheckable(true);
         chip->setChecked(true);
-        chip->setCursor(Qt::PointingHandCursor);
-        const QString cor = tema::corDaCategoria(categoria).name();
-        chip->setStyleSheet(QString("QPushButton { border-radius: 13px; padding: 4px 12px; }"
-                                    "QPushButton:checked { background-color: %1; border-color: %1; color: #111217; font-weight: 600; }")
-                                .arg(cor));
         categoriasVisiveis.insert(nomeDaCategoria(categoria));
         connect(chip, &QPushButton::toggled, this, [this, categoria](bool marcado) { mostrarCategoria(categoria, marcado); });
         chips.emplace_back(categoria, chip);
@@ -109,7 +104,7 @@ void PaginaEventos::atualizar(const PacoteDeEstado&) {
                           {celulaInteiro(e.sequencia, tema::TEXTO_FRACO),
                            celulaTexto(hora, tema::TEXTO_FRACO),
                            celulaNumero(e.tempoSimulado, qinstante(e.tempoSimulado)),
-                           celulaTexto(nomeDaCategoria(categoria), tema::corDaCategoria(categoria), true),
+                           celulaTexto(nomeDaCategoria(categoria), tema::corDaCategoria(categoria)),
                            celulaTexto(nomeDoTipo(e.tipo)),
                            celulaTexto(qtexto(e.origem)),
                            celulaTexto(qtexto(e.mensagem))}});

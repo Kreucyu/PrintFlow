@@ -16,7 +16,7 @@ class FaixaDaFila : public QWidget {
 public:
     explicit FaixaDaFila(QWidget* pai = nullptr);
     void definirItens(std::vector<ItemDaFila> novosItens);
-    QSize minimumSizeHint() const override { return {300, 104}; }
+    QSize minimumSizeHint() const override { return {300, 94}; }
 
 protected:
     void paintEvent(QPaintEvent* evento) override;

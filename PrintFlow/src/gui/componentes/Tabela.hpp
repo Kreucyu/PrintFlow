@@ -89,10 +89,14 @@ protected:
 private:
     void verificarSelecao();
     void atualizarMensagemVazia();
+    void ajustarColunaElastica();
 
     ModeloTabela* modelo;
     FiltroDaTabela* filtro;
     QTableView* tabela;
     QLabel* mensagemVazia;
     QString ultimaChave;
+    int elastica = -1;
+    int larguraElastica = 0;
+    int larguraTotal = 0;
 };

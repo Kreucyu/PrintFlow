@@ -1,8 +1,10 @@
 #include "gui/paginas/PaginaDashboard.hpp"
 
+#include <QFrame>
 #include <QGridLayout>
 #include <QHBoxLayout>
 #include <QLabel>
+#include <QPushButton>
 #include <QScrollArea>
 #include <QVBoxLayout>
 
@@ -10,63 +12,81 @@
 #include "gui/Tema.hpp"
 #include "gui/componentes/CartaoMetrica.hpp"
 #include "gui/componentes/Graficos.hpp"
-
-namespace {
-enum IndiceDoCartao {
-    RECEBIDOS, CONCLUIDOS, REJEITADOS, NA_DLQ, PAGINAS,
-    ESPERA, RETORNO, THROUGHPUT, UTILIZACAO, OCUPACAO, TOTAL_DE_CARTOES
-};
-}
+#include "gui/componentes/ListaDeNumeros.hpp"
 
 PaginaDashboard::PaginaDashboard(PonteNucleo& p, QWidget* pai) : Pagina(p, pai) {
     auto* conteudo = new QWidget();
     auto* layout = new QVBoxLayout(conteudo);
     layout->setContentsMargins(20, 18, 20, 20);
-    layout->setSpacing(14);
+    layout->setSpacing(12);
 
-    auto* faixa = new QFrame(conteudo);
-    faixa->setObjectName("Painel");
-    pontoDaSaude = new QLabel("●", faixa);
-    pontoDaSaude->setStyleSheet("font-size: 30pt;");
-    textoSaude = new QLabel("—", faixa);
-    textoSaude->setStyleSheet("font-size: 18pt; font-weight: 700;");
-    detalheDaSaude = new QLabel(faixa);
-    detalheDaSaude->setObjectName("TextoFraco");
-    detalheDaSaude->setWordWrap(true);
-    auto* textosSaude = new QVBoxLayout();
-    textosSaude->setSpacing(2);
-    auto* rotuloSaude = new QLabel("SAÚDE DO SISTEMA", faixa);
-    rotuloSaude->setObjectName("TituloDoCartao");
-    textosSaude->addWidget(rotuloSaude);
-    textosSaude->addWidget(textoSaude);
-    textosSaude->addWidget(detalheDaSaude);
-    auto* layoutFaixa = new QHBoxLayout(faixa);
-    layoutFaixa->setContentsMargins(18, 10, 18, 12);
-    layoutFaixa->setSpacing(16);
-    layoutFaixa->addWidget(pontoDaSaude);
-    layoutFaixa->addLayout(textosSaude, 1);
-    layout->addWidget(faixa);
+    auto* painelSaude = criarPainel(conteudo);
+    textoSaude = new QLabel("—", painelSaude);
+    textoSaude->setObjectName("TituloDeSecao");
+    motivoDaSaude = new QLabel(painelSaude);
+    motivoDaSaude->setWordWrap(true);
+    auto* linhaSaude = new QHBoxLayout(painelSaude);
+    linhaSaude->setContentsMargins(16, 10, 16, 10);
+    linhaSaude->setSpacing(10);
+    linhaSaude->addWidget(criarTituloDeSecao("Saúde do sistema:", painelSaude));
+    linhaSaude->addWidget(textoSaude);
+    linhaSaude->addSpacing(6);
+    linhaSaude->addWidget(motivoDaSaude, 1);
+    layout->addWidget(painelSaude);
 
-    const char* titulos[TOTAL_DE_CARTOES] = {"Recebidos", "Concluídos", "Rejeitados", "Na DLQ", "Páginas impressas",
-                                             "Espera média", "Retorno médio", "Throughput", "Utilização média",
-                                             "Ocupação do spool"};
-    for (const char* titulo : titulos) cartoes.push_back(new CartaoMetrica(titulo, conteudo));
-    gradeDeCartoes = new QGridLayout();
-    gradeDeCartoes->setSpacing(12);
-    layout->addLayout(gradeDeCartoes);
+    layout->addWidget(
+        criarPainelDeCartoes({"Ocupação do spool", "Concluídos", "Throughput", "Espera média"}, indicadores, conteudo));
 
-    graficoConcluidos = new GraficoLinha("Trabalhos concluídos ao longo do tempo", QString(), conteudo);
-    graficoThroughput = new GraficoLinha("Throughput (trabalhos por minuto simulado)", QString(), conteudo);
-    graficoFila = new GraficoLinha("Tamanho da fila e trabalhos pendentes", QString(), conteudo);
-    graficoEstados = new GraficoRosca("Estados dos trabalhos", conteudo);
-    graficoUtilizacao = new GraficoBarras("Utilização por impressora", conteudo);
-    for (QWidget* grafico : std::initializer_list<QWidget*>{graficoConcluidos, graficoThroughput, graficoFila, graficoEstados}) {
-        grafico->setMinimumHeight(230);
-    }
-    gradeDeGraficos = new QGridLayout();
-    gradeDeGraficos->setSpacing(12);
-    layout->addLayout(gradeDeGraficos);
+    graficos = new QWidget(conteudo);
+    graficoFila = new GraficoLinha("Fila e trabalhos pendentes", QString(), graficos);
+    graficoConcluidos = new GraficoLinha("Trabalhos concluídos", QString(), graficos);
+    auto* linhaGraficos = new QHBoxLayout(graficos);
+    linhaGraficos->setContentsMargins(0, 0, 0, 0);
+    linhaGraficos->setSpacing(12);
+    linhaGraficos->addWidget(graficoFila, 1);
+    linhaGraficos->addWidget(graficoConcluidos, 1);
+    layout->addWidget(graficos);
+
+    avisoSemTrabalhos = criarPainel(conteudo);
+    auto* layoutAviso = new QVBoxLayout(avisoSemTrabalhos);
+    layoutAviso->setContentsMargins(16, 12, 16, 12);
+    layoutAviso->addWidget(criarTextoFraco("Ainda não há trabalhos. Os gráficos aparecem quando o primeiro trabalho chegar "
+                                           "ao spool: use o botão Demo ou Trabalhos > Novo processo.",
+                                           avisoSemTrabalhos));
+    layout->addWidget(avisoSemTrabalhos);
+
+    auto* painelOutros = criarPainel(conteudo);
+    auto* layoutOutros = new QVBoxLayout(painelOutros);
+    layoutOutros->setContentsMargins(16, 12, 16, 14);
+    layoutOutros->setSpacing(10);
+    layoutOutros->addWidget(criarTituloDeSecao("Outros números", painelOutros));
+    outrosNumeros = new ListaDeNumeros({"Recebidos", "Rejeitados", "Na DLQ", "Retorno médio", "Pico da fila",
+                                        "Páginas impressas", "Utilização média", "Workers", "Impressoras"},
+                                       2, painelOutros);
+    layoutOutros->addWidget(outrosNumeros);
+    layout->addWidget(painelOutros);
+
+    botaoMaisGraficos = criarBotao(QString(), "", conteudo);
+    botaoMaisGraficos->setCheckable(true);
+    layout->addWidget(botaoMaisGraficos, 0, Qt::AlignLeft);
+
+    maisGraficos = new QWidget(conteudo);
+    graficoThroughput = new GraficoLinha("Throughput (trabalhos por minuto simulado)", QString(), maisGraficos);
+    graficoEstados = new GraficoRosca("Estados dos trabalhos", maisGraficos);
+    graficoUtilizacao = new GraficoBarras("Utilização por impressora", maisGraficos);
+    auto* gradeExtra = new QGridLayout(maisGraficos);
+    gradeExtra->setContentsMargins(0, 0, 0, 0);
+    gradeExtra->setSpacing(12);
+    gradeExtra->addWidget(graficoThroughput, 0, 0);
+    gradeExtra->addWidget(graficoEstados, 0, 1);
+    gradeExtra->addWidget(graficoUtilizacao, 1, 0, 1, 2);
+    gradeExtra->setColumnStretch(0, 1);
+    gradeExtra->setColumnStretch(1, 1);
+    layout->addWidget(maisGraficos);
     layout->addStretch();
+
+    connect(botaoMaisGraficos, &QPushButton::toggled, this, &PaginaDashboard::mostrarMaisGraficos);
+    mostrarMaisGraficos(false);
 
     auto* rolagem = new QScrollArea(this);
     rolagem->setWidgetResizable(true);
@@ -75,50 +95,34 @@ PaginaDashboard::PaginaDashboard(PonteNucleo& p, QWidget* pai) : Pagina(p, pai) 
     auto* externo = new QVBoxLayout(this);
     externo->setContentsMargins(0, 0, 0, 0);
     externo->addWidget(rolagem);
+}
 
-    reorganizar();
+QString PaginaDashboard::valor(Indicador indicador) const {
+    return indicadores[static_cast<size_t>(indicador)]->valor();
+}
+
+QString PaginaDashboard::valor(OutroNumero numero) const {
+    return outrosNumeros->valor(numero);
 }
 
 QString PaginaDashboard::textoDaSaude() const {
     return textoSaude->text();
 }
 
-void PaginaDashboard::resizeEvent(QResizeEvent* evento) {
-    Pagina::resizeEvent(evento);
-    reorganizar();
+bool PaginaDashboard::graficosVisiveis() const {
+    return graficos->isVisibleTo(this);
 }
 
-void PaginaDashboard::reorganizar() {
-    const int largura = width();
-    const int colunasCartoes = largura >= 1180 ? 5 : largura >= 760 ? 3 : 2;
-    const int colunasGraficos = largura >= 980 ? 2 : 1;
-    if (colunasCartoes != colunasDeCartoes) {
-        colunasDeCartoes = colunasCartoes;
-        for (CartaoMetrica* cartao : cartoes) gradeDeCartoes->removeWidget(cartao);
-        for (int c = 0; c < 5; c++) gradeDeCartoes->setColumnStretch(c, 0);
-        for (size_t i = 0; i < cartoes.size(); i++) {
-            int indice = static_cast<int>(i);
-            gradeDeCartoes->addWidget(cartoes[i], indice / colunasCartoes, indice % colunasCartoes);
-        }
-        for (int c = 0; c < colunasCartoes; c++) gradeDeCartoes->setColumnStretch(c, 1);
-    }
-    if (colunasGraficos != colunasDeGraficos) {
-        colunasDeGraficos = colunasGraficos;
-        QWidget* graficos[] = {graficoConcluidos, graficoThroughput, graficoFila, graficoEstados};
-        for (QWidget* grafico : graficos) gradeDeGraficos->removeWidget(grafico);
-        gradeDeGraficos->removeWidget(graficoUtilizacao);
-        for (int i = 0; i < 4; i++) gradeDeGraficos->addWidget(graficos[i], i / colunasGraficos, i % colunasGraficos);
-        const int linhaDasBarras = (4 + colunasGraficos - 1) / colunasGraficos;
-        gradeDeGraficos->addWidget(graficoUtilizacao, linhaDasBarras, 0, 1, colunasGraficos);
-        for (int c = 0; c < 2; c++) gradeDeGraficos->setColumnStretch(c, c < colunasGraficos ? 1 : 0);
-    }
+void PaginaDashboard::mostrarMaisGraficos(bool mostrar) {
+    botaoMaisGraficos->setChecked(mostrar);
+    maisGraficos->setVisible(mostrar);
+    botaoMaisGraficos->setText(mostrar ? "Ocultar os gráficos extras"
+                                       : "Mostrar mais gráficos (throughput, estados, utilização)");
 }
 
 void PaginaDashboard::atualizar(const PacoteDeEstado& pacote) {
     const Metricas& m = pacote.metricas;
 
-    QColor corSaude = tema::corDaSaude(m.saude);
-    pontoDaSaude->setStyleSheet(QString("font-size: 30pt; color: %1;").arg(corSaude.name()));
     QString motivo;
     if (pacote.simulacaoEncerrada) {
         motivo = "Simulação encerrada: todas as threads terminaram. Crie uma nova simulação para continuar.";
@@ -134,51 +138,61 @@ void PaginaDashboard::atualizar(const PacoteDeEstado& pacote) {
         motivo = "Tudo funcionando normalmente.";
     }
     textoSaude->setText(pacote.simulacaoEncerrada ? "ENCERRADA" : nomeDaSaude(m.saude));
-    textoSaude->setStyleSheet(QString("font-size: 18pt; font-weight: 700; color: %1;")
-                                  .arg(pacote.simulacaoEncerrada ? tema::CINZA.name() : corSaude.name()));
-    detalheDaSaude->setText(
-        QString("Workers: %1 online · %2 indisponível(is)     Impressoras: %3 disponível(is) · %4 ocupada(s) · "
-                "%5 com falha     Pendentes: %6 (%7 na fila)\n%8")
-            .arg(m.workersOnline).arg(m.workersIndisponiveis).arg(m.impressorasLivres).arg(m.impressorasOcupadas)
-            .arg(m.impressorasComFalha).arg(m.pendentes).arg(m.tamanhoDaFila).arg(motivo));
+    tema::colorirTexto(textoSaude, pacote.simulacaoEncerrada ? tema::CINZA : tema::corDaSaude(m.saude));
+    motivoDaSaude->setText(motivo);
 
     auto inteiro = [](long long valor) { return QString::number(valor); };
-    cartoes[RECEBIDOS]->definir(inteiro(m.recebidos), "aceitos pelo spool", tema::AZUL);
-    double porcentagemConcluida = m.recebidos > 0 ? static_cast<double>(m.concluidos) / static_cast<double>(m.recebidos) : 0.0;
-    cartoes[CONCLUIDOS]->definir(inteiro(m.concluidos), qporcento(porcentagemConcluida) + " dos recebidos", tema::VERDE);
-    cartoes[REJEITADOS]->definir(inteiro(m.rejeitados), "spool cheio (backpressure)",
-                                 m.rejeitados > 0 ? tema::LARANJA : tema::CINZA);
-    cartoes[NA_DLQ]->definir(inteiro(m.naDLQ),
-                             pacote.configuracao.limiteDeFalhas > 0
-                                 ? QString("limite: %1 falha(s)").arg(pacote.configuracao.limiteDeFalhas)
-                                 : QString("sem limite de falhas"),
-                             m.naDLQ > 0 ? tema::VERMELHO : tema::CINZA);
-    cartoes[PAGINAS]->definir(inteiro(m.paginasImpressas), "confirmadas pelas impressoras", tema::CIANO);
-    cartoes[ESPERA]->definir(qsegundos(m.tempos.esperaMedia), "tempo em PRONTO na fila", tema::AMARELO);
-    cartoes[RETORNO]->definir(qsegundos(m.tempos.retornoMedio), "da chegada à conclusão", tema::ROXO);
-    cartoes[THROUGHPUT]->definir(qdecimal(m.throughputPorMinuto), "trabalhos / min (simulado)", tema::VERDE);
-    cartoes[UTILIZACAO]->definir(qporcento(m.utilizacaoMedia), QString("%1 impressora(s) ativa(s)").arg(m.impressorasAtivas),
-                                 tema::AZUL);
-    double ocupacao = m.capacidade > 0 ? static_cast<double>(m.pendentes) / m.capacidade : 0.0;
-    QColor corOcupacao = ocupacao >= 0.9 ? tema::VERMELHO : ocupacao >= 0.7 ? tema::AMARELO : tema::VERDE;
-    cartoes[OCUPACAO]->definir(QString("%1 / %2").arg(m.pendentes).arg(m.capacidade),
-                               QString("%1 · pico da fila: %2").arg(qporcento(ocupacao)).arg(m.picoDaFila), corOcupacao);
+    const double ocupacao = m.capacidade > 0 ? static_cast<double>(m.pendentes) / m.capacidade : 0.0;
+    const QColor corOcupacao = ocupacao >= 0.9 ? tema::VERMELHO : ocupacao >= 0.7 ? tema::AMARELO : QColor();
+    indicadores[OCUPACAO]->definir(QString("%1 / %2").arg(m.pendentes).arg(m.capacidade),
+                                   QString("%1 ocupado · %2 na fila").arg(qporcento(ocupacao)).arg(m.tamanhoDaFila),
+                                   corOcupacao);
+    const double fracaoConcluida = m.recebidos > 0 ? static_cast<double>(m.concluidos) / static_cast<double>(m.recebidos) : 0.0;
+    indicadores[CONCLUIDOS]->definir(inteiro(m.concluidos), qporcento(fracaoConcluida) + " dos recebidos");
+    indicadores[THROUGHPUT]->definir(qdecimal(m.throughputPorMinuto), "trabalhos / min (simulado)");
+    indicadores[ESPERA]->definir(qsegundos(m.tempos.esperaMedia), "tempo em PRONTO na fila");
 
-    SerieDoGrafico concluidos{"concluídos", tema::VERDE, {}, true};
-    SerieDoGrafico media{"média do núcleo", tema::AZUL, {}, false};
-    SerieDoGrafico recente{"últimos 10 s", tema::LARANJA, {}, false};
-    SerieDoGrafico fila{"na fila", tema::AMARELO, {}, true};
-    SerieDoGrafico pendentes{"pendentes (fila + imprimindo)", tema::ROXO, {}, false};
-    for (const Amostra& a : historico->amostras()) {
-        concluidos.pontos.emplace_back(a.tempo, a.concluidos);
-        media.pontos.emplace_back(a.tempo, a.throughputMedio);
-        recente.pontos.emplace_back(a.tempo, a.taxaRecente);
-        fila.pontos.emplace_back(a.tempo, a.fila);
-        pendentes.pontos.emplace_back(a.tempo, a.pendentes);
+    outrosNumeros->definir(RECEBIDOS, inteiro(m.recebidos), "aceitos pelo spool");
+    outrosNumeros->definir(REJEITADOS, inteiro(m.rejeitados), "spool cheio (backpressure)",
+                           m.rejeitados > 0 ? tema::LARANJA : QColor());
+    outrosNumeros->definir(NA_DLQ, inteiro(m.naDLQ),
+                           pacote.configuracao.limiteDeFalhas > 0
+                               ? QString("limite: %1 falha(s)").arg(pacote.configuracao.limiteDeFalhas)
+                               : QString("sem limite de falhas"),
+                           m.naDLQ > 0 ? tema::VERMELHO : QColor());
+    outrosNumeros->definir(RETORNO, qsegundos(m.tempos.retornoMedio), "da chegada à conclusão");
+    outrosNumeros->definir(PICO_DA_FILA, inteiro(m.picoDaFila), "maior fila já vista");
+    outrosNumeros->definir(PAGINAS, inteiro(m.paginasImpressas), "confirmadas pelas impressoras");
+    outrosNumeros->definir(UTILIZACAO, qporcento(m.utilizacaoMedia), "média das impressoras ativas");
+    outrosNumeros->definir(WORKERS, QString("%1 / %2").arg(m.workersOnline).arg(m.workersTotal),
+                           QString("online · %1 indisponível(is)").arg(m.workersIndisponiveis));
+    outrosNumeros->definir(IMPRESSORAS, inteiro(m.impressorasAtivas),
+                           QString("%1 disponível(is) · %2 ocupada(s) · %3 com falha")
+                               .arg(m.impressorasLivres)
+                               .arg(m.impressorasOcupadas)
+                               .arg(m.impressorasComFalha));
+
+    const bool temTrabalhos = m.recebidos > 0;
+    graficos->setVisible(temTrabalhos);
+    avisoSemTrabalhos->setVisible(!temTrabalhos);
+
+    SerieDoGrafico fila{"na fila", tema::AZUL, {}};
+    SerieDoGrafico pendentes{"pendentes (fila + imprimindo)", tema::TEXTO_FRACO, {}};
+    SerieDoGrafico concluidos{"concluídos", tema::AZUL, {}};
+    SerieDoGrafico media{"média do núcleo", tema::AZUL, {}};
+    SerieDoGrafico recente{"últimos 10 s", tema::TEXTO_FRACO, {}};
+    if (temTrabalhos) {
+        for (const Amostra& a : historico->amostras()) {
+            fila.pontos.emplace_back(a.tempo, a.fila);
+            pendentes.pontos.emplace_back(a.tempo, a.pendentes);
+            concluidos.pontos.emplace_back(a.tempo, a.concluidos);
+            media.pontos.emplace_back(a.tempo, a.throughputMedio);
+            recente.pontos.emplace_back(a.tempo, a.taxaRecente);
+        }
     }
+    graficoFila->definirSeries({fila, pendentes});
     graficoConcluidos->definirSeries({concluidos});
     graficoThroughput->definirSeries({media, recente});
-    graficoFila->definirSeries({fila, pendentes});
 
     const FotoSpooler& spool = pacote.foto.spooler;
     graficoEstados->definirFatias({

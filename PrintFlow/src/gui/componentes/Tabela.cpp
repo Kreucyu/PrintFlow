@@ -1,5 +1,7 @@
 #include "gui/componentes/Tabela.hpp"
 
+#include <numeric>
+
 #include <QEvent>
 #include <QFont>
 #include <QHeaderView>
@@ -188,7 +190,19 @@ void Tabela::definirMensagemVazia(const QString& mensagem) {
 void Tabela::definirColunas(const std::vector<int>& larguras, int colunaElastica) {
     for (size_t i = 0; i < larguras.size(); i++) tabela->setColumnWidth(static_cast<int>(i), larguras[i]);
     tabela->horizontalHeader()->setStretchLastSection(false);
-    tabela->horizontalHeader()->setSectionResizeMode(colunaElastica, QHeaderView::Stretch);
+    elastica = colunaElastica;
+    larguraElastica = larguras[static_cast<size_t>(colunaElastica)];
+    larguraTotal = std::accumulate(larguras.begin(), larguras.end(), 0);
+    ajustarColunaElastica();
+}
+
+void Tabela::ajustarColunaElastica() {
+    if (elastica < 0) return;
+    const bool cabe = tabela->viewport()->width() >= larguraTotal;
+    const auto modo = cabe ? QHeaderView::Stretch : QHeaderView::Interactive;
+    if (tabela->horizontalHeader()->sectionResizeMode(elastica) == modo) return;
+    tabela->horizontalHeader()->setSectionResizeMode(elastica, modo);
+    if (!cabe) tabela->setColumnWidth(elastica, larguraElastica);
 }
 
 QString Tabela::chaveSelecionada() const {
@@ -218,6 +232,7 @@ int Tabela::quantidadeDeLinhas() const {
 bool Tabela::eventFilter(QObject* objeto, QEvent* evento) {
     if (objeto == tabela->viewport() && evento->type() == QEvent::Resize) {
         mensagemVazia->setGeometry(tabela->viewport()->rect());
+        ajustarColunaElastica();
     }
     return QWidget::eventFilter(objeto, evento);
 }

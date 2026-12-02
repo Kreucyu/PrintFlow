@@ -11,7 +11,6 @@ struct SerieDoGrafico {
     QString nome;
     QColor cor;
     std::vector<QPointF> pontos;
-    bool preencher = false;
 };
 
 class GraficoLinha : public QWidget {
@@ -20,7 +19,8 @@ public:
     explicit GraficoLinha(const QString& titulo, const QString& unidade = QString(), QWidget* pai = nullptr);
     void definirSeries(std::vector<SerieDoGrafico> novasSeries);
     void fixarMaximoY(double maximo) { maximoFixo = maximo; }
-    QSize minimumSizeHint() const override { return {280, 190}; }
+    bool temDados() const;
+    QSize minimumSizeHint() const override { return {260, temDados() ? 180 : 64}; }
 
 protected:
     void paintEvent(QPaintEvent* evento) override;
@@ -65,7 +65,8 @@ class GraficoRosca : public QWidget {
 public:
     explicit GraficoRosca(const QString& titulo, QWidget* pai = nullptr);
     void definirFatias(std::vector<FatiaDoGrafico> novasFatias);
-    QSize minimumSizeHint() const override { return {280, 190}; }
+    double total() const;
+    QSize minimumSizeHint() const override { return {260, total() > 0.0 ? 180 : 64}; }
 
 protected:
     void paintEvent(QPaintEvent* evento) override;

@@ -30,7 +30,7 @@ int tentativasDe(const TrabalhoImpressao& t) {
 }
 
 PaginaTrabalhos::PaginaTrabalhos(PonteNucleo& p, QWidget* pai) : Pagina(p, pai) {
-    botaoProcesso = criarBotao("+  Novo processo", "primario", this);
+    botaoProcesso = criarBotao("Novo processo", "primario", this);
     botaoCarga = criarBotao("Gerar carga", "", this);
     filtroDeEstado = new QComboBox(this);
     filtroDeEstado->addItem("Todos os estados", "");
@@ -165,7 +165,7 @@ void PaginaTrabalhos::atualizar(const PacoteDeEstado& pacote) {
                            celulaTexto(qtexto(t.nomeArquivo), QColor(), true),
                            celulaTexto(qtexto(t.nomeProcesso)),
                            celulaNumero(t.totalPaginas, QString("%1/%2").arg(t.paginasImpressas()).arg(t.totalPaginas)),
-                           celulaTexto(nomeDoEstado(t.estado), tema::corDoTrabalho(t.estado), true),
+                           celulaTexto(nomeDoEstado(t.estado), tema::corDoTrabalho(t.estado)),
                            celulaTexto(t.impressora.empty() ? QString("—") : qtexto(t.impressora)),
                            celulaNumero(t.chegada, qinstante(t.chegada)),
                            celulaNumero(t.inicio, qinstante(t.inicio)),
@@ -184,7 +184,7 @@ void PaginaTrabalhos::atualizar(const PacoteDeEstado& pacote) {
         linhasDeProcessos.push_back({QString::number(processo.id),
                                      {celulaInteiro(processo.id),
                                       celulaTexto(qtexto(processo.nome), QColor(), true),
-                                      celulaTexto(nomeDoEstado(processo.estado), cor, true),
+                                      celulaTexto(nomeDoEstado(processo.estado), cor),
                                       celulaInteiro(processo.pedidos),
                                       celulaInteiro(processo.enviados),
                                       celulaInteiro(processo.rejeitados,
@@ -205,7 +205,7 @@ void PaginaTrabalhos::mostrarDetalhes(int idTrabalho) {
     QDialog dialogo(this);
     dialogo.setWindowTitle("Detalhes do trabalho " + qtrabalho(t->id));
     dialogo.resize(620, 620);
-    auto* painel = new PainelDetalhes(QString(), &dialogo);
+    auto* painel = new PainelDetalhes(&dialogo);
     painel->definirCabecalho(qtrabalho(t->id) + "  " + qtexto(t->nomeArquivo), nomeDoEstado(t->estado),
                              tema::corDoTrabalho(t->estado));
     painel->definirCampos({
