@@ -41,7 +41,7 @@ void CartaoMetrica::definir(const QString& valor, const QString& detalhe, const 
     rotuloValor->setText(valor);
     rotuloDetalhe->setText(detalhe);
     QColor cor = corDeDestaque.isValid() ? corDeDestaque : tema::AZUL;
-    if (cor != corAtual) {  // só troca o estilo quando a cor muda (evita redesenho à toa)
+    if (cor != corAtual) {
         corAtual = cor;
         faixa->setStyleSheet(QString("background-color: %1; border-radius: 1px;").arg(cor.name()));
     }

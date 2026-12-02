@@ -1,12 +1,5 @@
 #pragma once
-// =============================================================================
-// Tema — cores e estilo visual da GUI (tema escuro inspirado no Grafana).
-//
-// Uma cor para cada significado, sempre a mesma em todas as telas:
-//   verde = saudável/disponível/concluído   azul/ciano = em andamento
-//   amarelo/laranja = atenção/degradado     vermelho = falha
-// Só apresentação: nada aqui conhece threads ou o núcleo.
-// =============================================================================
+
 #include <QColor>
 #include <QString>
 
@@ -18,7 +11,6 @@
 class QApplication;
 
 namespace tema {
-
 inline const QColor FUNDO = QColor(0x11, 0x12, 0x17);
 inline const QColor PAINEL = QColor(0x18, 0x1b, 0x1f);
 inline const QColor PAINEL_ELEVADO = QColor(0x22, 0x25, 0x2b);
@@ -41,6 +33,4 @@ QColor corDaImpressora(EstadoImpressora estado);
 QColor corDoTrabalho(EstadoTrabalho estado);
 QColor corDaSaude(SaudeGeral saude);
 QColor corDaCategoria(CategoriaEvento categoria);
-QColor corDaSerie(int indice);  // paleta para gráficos com várias séries
-
-}  // namespace tema
+}

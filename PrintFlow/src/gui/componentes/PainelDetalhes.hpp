@@ -1,9 +1,5 @@
 #pragma once
-// =============================================================================
-// PainelDetalhes — painel lateral "detalhes do item selecionado":
-// cabeçalho (nome + estado colorido), lista de campos, área extra (ex.: gráfico)
-// e os eventos recentes relacionados ao item.
-// =============================================================================
+
 #include <utility>
 #include <vector>
 

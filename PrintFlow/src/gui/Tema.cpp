@@ -6,11 +6,7 @@
 #include <QStyleFactory>
 
 namespace tema {
-
 namespace {
-
-// Folha de estilo (QSS, parecido com CSS). Os nomes depois de '#' são os
-// objectName dados aos widgets; [tipo="..."] são propriedades dinâmicas.
 const char* const FOLHA_DE_ESTILO = R"QSS(
 QWidget { background-color: #111217; color: #d8d9e0; font-size: 10pt; }
 QToolTip { background-color: #22252b; color: #d8d9e0; border: 1px solid #2c3037; padding: 6px; }
@@ -81,11 +77,10 @@ QMessageBox { background-color: #181b1f; }
 #Sobreposicao { background-color: rgba(10, 11, 14, 215); }
 #Sobreposicao QLabel { background: transparent; color: #ffffff; font-size: 13pt; }
 )QSS";
-
-}  // namespace
+}
 
 void aplicar(QApplication& aplicacao) {
-    aplicacao.setStyle(QStyleFactory::create("Fusion"));  // mesmo visual em qualquer Windows
+    aplicacao.setStyle(QStyleFactory::create("Fusion"));
 
     QPalette paleta;
     paleta.setColor(QPalette::Window, FUNDO);
@@ -159,12 +154,4 @@ QColor corDaCategoria(CategoriaEvento categoria) {
     }
     return CINZA;
 }
-
-QColor corDaSerie(int indice) {
-    static const QColor cores[] = {AZUL, VERDE, LARANJA, ROXO, CIANO, AMARELO, VERMELHO,
-                                   QColor(0xff, 0x7d, 0xb5), QColor(0x8a, 0xb8, 0xff)};
-    const int quantidade = static_cast<int>(sizeof(cores) / sizeof(cores[0]));
-    return cores[((indice % quantidade) + quantidade) % quantidade];
 }
-
-}  // namespace tema

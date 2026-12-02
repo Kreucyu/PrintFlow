@@ -26,15 +26,11 @@ PaginaSpool::PaginaSpool(PonteNucleo& p, QWidget* pai) : Pagina(p, pai) {
     lista = new Tabela({"Posição", "ID", "Arquivo", "Processo", "Páginas", "Restantes", "Chegada", "Esperando há",
                         "Estado", "Interrupções"},
                        this);
-    lista->permitirOrdenacao(false);  // a ordem é a do núcleo (FIFO): não deixamos reordenar
+    lista->permitirOrdenacao(false);
     lista->definirMensagemVazia("Fila vazia: nenhum trabalho esperando impressora.");
-    const int larguras[] = {120, 64, 200, 130, 80, 90, 110, 120, 110, 100};
-    for (int i = 0; i < 10; i++) lista->definirLarguraDaColuna(i, larguras[i]);
-    lista->definirColunaElastica(2);  // "Arquivo"
+    lista->definirColunas({120, 64, 200, 130, 80, 90, 110, 120, 110, 100}, 2);
 
-    auto* layout = new QVBoxLayout(this);
-    layout->setContentsMargins(20, 18, 20, 20);
-    layout->setSpacing(12);
+    auto* layout = criarLayout();
     layout->addLayout(grade);
     layout->addWidget(faixa);
     layout->addWidget(criarTextoFraco(
@@ -44,7 +40,7 @@ PaginaSpool::PaginaSpool(PonteNucleo& p, QWidget* pai) : Pagina(p, pai) {
     layout->addWidget(lista, 1);
 }
 
-void PaginaSpool::atualizar(const PacoteDeEstado& pacote, const Historico&) {
+void PaginaSpool::atualizar(const PacoteDeEstado& pacote) {
     const FotoSpooler& spool = pacote.foto.spooler;
     const Metricas& m = pacote.metricas;
     double ocupacao = spool.capacidade > 0 ? static_cast<double>(spool.ocupacao) / spool.capacidade : 0.0;
@@ -71,13 +67,12 @@ void PaginaSpool::atualizar(const PacoteDeEstado& pacote, const Historico&) {
                            celulaTexto(qtrabalho(t.id), QColor(), true),
                            celulaTexto(qtexto(t.nomeArquivo)),
                            celulaTexto(qtexto(t.nomeProcesso)),
-                           celulaNumero(t.totalPaginas, QString::number(t.totalPaginas)),
-                           celulaNumero(t.paginasRestantes, QString::number(t.paginasRestantes),
-                                        retomado ? tema::LARANJA : QColor()),
+                           celulaInteiro(t.totalPaginas),
+                           celulaInteiro(t.paginasRestantes, retomado ? tema::LARANJA : QColor()),
                            celulaNumero(t.chegada, qinstante(t.chegada)),
                            celulaNumero(pacote.foto.agora - t.entrouNaFilaEm, qsegundos(pacote.foto.agora - t.entrouNaFilaEm)),
                            celulaTexto(nomeDoEstado(t.estado), tema::corDoTrabalho(t.estado), true),
-                           celulaNumero(t.interrupcoes, QString::number(t.interrupcoes), retomado ? tema::LARANJA : QColor())}});
+                           celulaInteiro(t.interrupcoes, retomado ? tema::LARANJA : QColor())}});
     }
     faixa->definirItens(std::move(itens));
     lista->atualizar(std::move(linhas));

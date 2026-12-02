@@ -19,7 +19,7 @@
 | Deadlock: 4 condições, prevenção | ordem fixa de travas (quebra a espera circular); exemplo isolado | doc 05; `exemplos/deadlock_didatico.cpp` |
 | Escalonamento FIFO, turnaround | FIFO de despacho; espera, retorno e tempo total | `Escalonador`, `Relatorio` |
 | SJF e starvation | modo experimental para comparação | `--sjf`, cenário 15 |
-| Vários processadores com fila única exigem exclusão mútua no escalonador | várias impressoras, uma fila, travas no despacho | `Escalonador::despacharUmTrabalho` |
+| Vários processadores com fila única exigem exclusão mútua no escalonador | várias impressoras, uma fila, travas no despacho | `Escalonador::executar` |
 | Interrupções (assíncronas, tratadas por rotina) | remoção/falha acorda a thread no meio da página | `Impressora::executar` |
 | Timer de hardware (gera eventos periódicos) | relógio simulado; heartbeat periódico | `Relogio`, `VerificadorDeSaude` |
 | Cliente-servidor | processos (clientes) × Spooler (servidor) | doc 02 |

@@ -13,30 +13,19 @@
 
 PaginaDLQ::PaginaDLQ(PonteNucleo& p, QWidget* pai) : Pagina(p, pai) {
     botaoReenviar = criarBotao("↻  Reenviar para a fila", "primario", this);
-    auto* barra = new QHBoxLayout();
-    barra->addWidget(botaoReenviar);
+    auto* barra = criarBarra({botaoReenviar});
     barra->addStretch();
 
-    // Processo e interrupções ficam no painel de detalhes (sobra espaço para o motivo).
     lista = new Tabela({"ID", "Arquivo", "Páginas", "Tentativas", "Falhas", "Entrou na DLQ", "Última impressora", "Motivo"},
                        this);
     lista->definirMensagemVazia("DLQ vazia: nenhum trabalho passou do limite de falhas.");
-    const int larguras[] = {56, 130, 100, 80, 60, 104, 120, 280};
-    for (int i = 0; i < 8; i++) lista->definirLarguraDaColuna(i, larguras[i]);
-    lista->definirColunaElastica(7);  // "Motivo"
+    lista->definirColunas({56, 130, 100, 80, 60, 104, 120, 280}, 7);
     detalhes = new PainelDetalhes("Selecione um trabalho da DLQ.", this);
 
-    auto* divisor = new QSplitter(Qt::Horizontal, this);
-    divisor->addWidget(lista);
-    divisor->addWidget(detalhes);
-    divisor->setStretchFactor(0, 3);
-    divisor->setStretchFactor(1, 1);
+    auto* divisor = criarDivisor(Qt::Horizontal, lista, detalhes);
     divisor->setSizes({900, 320});
-    divisor->setChildrenCollapsible(false);
 
-    auto* layout = new QVBoxLayout(this);
-    layout->setContentsMargins(20, 18, 20, 20);
-    layout->setSpacing(10);
+    auto* layout = criarLayout();
     layout->addLayout(barra);
     layout->addWidget(criarTextoFraco(
         "Um trabalho vai para a DLQ quando atinge o limite de FALHAS (falha de impressora ou worker OFFLINE). "
@@ -44,10 +33,7 @@ PaginaDLQ::PaginaDLQ(PonteNucleo& p, QWidget* pai) : Pagina(p, pai) {
         "páginas já confirmadas preservadas; é preciso haver vaga no spool.", this));
     layout->addWidget(divisor, 1);
 
-    connect(botaoReenviar, &QPushButton::clicked, this, [this] {
-        int id = lista->chaveSelecionada().toInt();
-        if (id > 0) reenviar(id);
-    });
+    aoClicar(botaoReenviar, lista, [this](int id) { reenviar(id); });
     connect(lista, &Tabela::selecaoMudou, this, [this] {
         botaoReenviar->setEnabled(simulacaoAtiva() && !lista->chaveSelecionada().isEmpty());
         atualizarDetalhes();
@@ -64,17 +50,15 @@ int PaginaDLQ::reenviar(int idTrabalho) {
     });
 }
 
-void PaginaDLQ::atualizar(const PacoteDeEstado& pacote, const Historico& h) {
-    historico = &h;
+void PaginaDLQ::atualizar(const PacoteDeEstado& pacote) {
     std::vector<LinhaDaTabela> linhas;
     for (const TrabalhoImpressao& t : pacote.foto.spooler.dlq) {
         linhas.push_back({QString::number(t.id),
                           {celulaNumero(t.id, qtrabalho(t.id)),
                            celulaTexto(qtexto(t.nomeArquivo), QColor(), true),
                            celulaNumero(t.paginasRestantes, QString("faltam %1/%2").arg(t.paginasRestantes).arg(t.totalPaginas)),
-                           // na DLQ, toda tentativa terminou interrompida: tentativas = interrupções
-                           celulaNumero(t.interrupcoes, QString::number(t.interrupcoes)),
-                           celulaNumero(t.falhas, QString::number(t.falhas), tema::VERMELHO),
+                           celulaInteiro(t.interrupcoes),
+                           celulaInteiro(t.falhas, tema::VERMELHO),
                            celulaNumero(t.entrouNaDLQEm, qinstante(t.entrouNaDLQEm)),
                            celulaTexto(qtexto(t.impressora)),
                            celulaTexto(qtexto(t.motivoDaFalha), tema::TEXTO_FRACO)}});
@@ -105,13 +89,5 @@ void PaginaDLQ::atualizarDetalhes() {
         {"Entrou na DLQ", qinstante(t->entrouNaDLQEm)},
         {"Chegou ao spool", qinstante(t->chegada)},
     });
-    std::vector<Evento> relacionados;
-    if (historico != nullptr) {
-        const std::string marca = nomeDoTrabalho(t->id);
-        const auto& eventos = historico->eventos();
-        for (auto it = eventos.rbegin(); it != eventos.rend() && relacionados.size() < 60; ++it) {
-            if (it->origem == marca || it->mensagem.rfind(marca + " ", 0) == 0) relacionados.push_back(*it);
-        }
-    }
-    detalhes->definirEventos(relacionados);
+    detalhes->definirEventos(historico->eventosDoTrabalho(t->id));
 }

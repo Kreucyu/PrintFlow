@@ -1,8 +1,4 @@
 #!/bin/sh
-# ==========================================================================
-#  Compila o PrintFlow no Linux/macOS SEM CMake.
-#  Requisito: g++ 11+ (ou clang++ 14+) com suporte a C++20.
-# ==========================================================================
 set -e
 cd "$(dirname "$0")"
 mkdir -p build
@@ -23,6 +19,9 @@ g++ -std=c++20 -O2 -Wall -Wextra -Isrc \
     src/interface/Painel.cpp \
     src/interface/InterfaceTerminal.cpp \
     src/testes/Cenarios.cpp \
+    src/testes/CenariosBasicos.cpp \
+    src/testes/CenariosDeRobustez.cpp \
+    src/testes/Ferramentas.cpp \
     -o build/printflow -pthread
 
 echo "Compilando o exemplo de deadlock..."

@@ -110,7 +110,7 @@ Executor, não a thread da tela (doc 14).
 
 ### 9. Escalabilidade e testes (2 min) · Integrante 3
 * **Executar:** `carga 20 10` + `monitor 10` (200 trabalhos, várias impressoras).
-* **Mostrar:** a saída do `--testes` rodado antes (são 25 cenários). Se der tempo, rode `cenario 13` ao vivo.
+* **Mostrar:** a saída do `--testes` rodado antes (são 24 cenários). Se der tempo, rode `cenario 13` ao vivo.
 * **Explicar:** o cenário 13 coloca 8 produtores e 5 consumidores com caos e confere 80/80 trabalhos,
   ids únicos e soma exata de páginas; o cenário 14 prova o encerramento sem threads presas.
 

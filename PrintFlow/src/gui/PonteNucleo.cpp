@@ -9,17 +9,9 @@ PonteNucleo::PonteNucleo(QObject* pai) : QObject(pai) {
 
 PonteNucleo::~PonteNucleo() {
     if (!iniciada || finalizada) return;
-    // Caminho de emergência: o programa está saindo sem ter chamado finalizar().
-    // Aqui (e só aqui) a thread atual espera tudo terminar. As chamadas são
-    // idempotentes: repetir finalizar()/parar() não causa problema.
-    if (executor != nullptr && threadExecutor.isRunning()) {
-        QMetaObject::invokeMethod(executor, [e = executor] { e->finalizar(); }, Qt::BlockingQueuedConnection);
-    }
-    if (coletor != nullptr && threadColetor.isRunning()) {
-        QMetaObject::invokeMethod(coletor, [c = coletor] { c->parar(); }, Qt::BlockingQueuedConnection);
-    }
+    QMetaObject::invokeMethod(executor, &Executor::finalizar, Qt::BlockingQueuedConnection);
+    QMetaObject::invokeMethod(coletor, &Coletor::parar, Qt::BlockingQueuedConnection);
     encerrarThreads();
-    finalizada = true;
 }
 
 void PonteNucleo::iniciar(const Configuracao& configuracaoInicial, int intervaloDeColetaMs) {
@@ -28,31 +20,16 @@ void PonteNucleo::iniciar(const Configuracao& configuracaoInicial, int intervalo
 
     coletor = new Coletor(intervaloDeColetaMs, guiOcupada);
     executor = new Executor();
-    coletor->moveToThread(&threadColetor);    // a partir daqui, os slots do Coletor
-    executor->moveToThread(&threadExecutor);  // e do Executor rodam nas threads deles
+    coletor->moveToThread(&threadColetor);
+    executor->moveToThread(&threadExecutor);
     threadColetor.setObjectName("PrintFlow-Coletor");
     threadExecutor.setObjectName("PrintFlow-Executor");
 
-    // Coletor -> GUI: fotos prontas. Como os objetos estão em threads
-    // diferentes, o Qt entrega o sinal como MENSAGEM na fila da GUI (queued).
     connect(coletor, &Coletor::estadoAtualizado, this, &PonteNucleo::receberPacote);
-
-    // Executor -> Coletor: "agora observe esta simulação".
     connect(executor, &Executor::simulacaoTrocada, coletor, &Coletor::definirSimulacao);
-
-    // Executor -> GUI: andamento dos comandos.
-    connect(executor, &Executor::simulacaoCriada, this, [this](SimulacaoFraca simulacao) {
-        criadas.push_back(std::move(simulacao));
-    });
-    connect(executor, &Executor::comandoIniciado, this, [this](int id, QString descricao) {
-        emit comandoIniciado(id, descricao);
-    });
+    connect(executor, &Executor::simulacaoCriada, this, [this](SimulacaoFraca nova) { criadas.push_back(nova); });
     connect(executor, &Executor::comandoConcluido, this, &PonteNucleo::aoConcluirComando);
-
-    // Encerramento em cadeia: Executor encerra o núcleo -> Coletor para -> threads saem.
-    connect(executor, &Executor::finalizado, this, [this] {
-        QMetaObject::invokeMethod(coletor, [c = coletor] { c->parar(); }, Qt::QueuedConnection);
-    });
+    connect(executor, &Executor::finalizado, coletor, &Coletor::parar);
     connect(coletor, &Coletor::parado, this, [this] {
         encerrarThreads();
         finalizada = true;
@@ -61,46 +38,39 @@ void PonteNucleo::iniciar(const Configuracao& configuracaoInicial, int intervalo
 
     threadColetor.start();
     threadExecutor.start();
-    QMetaObject::invokeMethod(coletor, [c = coletor] { c->iniciar(); }, Qt::QueuedConnection);
+    QMetaObject::invokeMethod(coletor, &Coletor::iniciar, Qt::QueuedConnection);
     novaSimulacao(configuracaoInicial, false);
 }
 
-// =============================================================================
-// Pedidos: só colocam uma mensagem na fila do Executor e voltam na hora.
-// =============================================================================
-int PonteNucleo::registrarPedido(const QString& descricao) {
+int PonteNucleo::enfileirar(const QString& descricao, std::function<void(int)> tarefa) {
+    if (!iniciada || finalizando) return 0;
+    const int id = proximoIdComando++;
     descricoesPendentes.push_back(descricao);
-    avisarAtividade();  // o indicador "Executando..." aparece na hora do clique
-    return proximoIdComando++;
-}
-
-void PonteNucleo::avisarAtividade() {
-    emit atividadeMudou(comandosPendentes(), comandoEmExecucao());
+    avisarAtividade();
+    QMetaObject::invokeMethod(executor, [id, tarefa = std::move(tarefa)] { tarefa(id); }, Qt::QueuedConnection);
+    return id;
 }
 
 int PonteNucleo::enviarComando(const QString& descricao, AcaoDeComando acao) {
-    if (!iniciada || finalizando) return 0;
-    int id = registrarPedido(descricao);
-    QMetaObject::invokeMethod(
-        executor, [e = executor, id, descricao, acao = std::move(acao)] { e->executar(id, descricao, acao); },
-        Qt::QueuedConnection);
-    return id;
+    return enfileirar(descricao, [e = executor, descricao, acao = std::move(acao)](int id) {
+        e->executar(id, descricao, acao);
+    });
 }
 
 int PonteNucleo::novaSimulacao(const Configuracao& configuracao, bool montarDemonstracao) {
-    if (!iniciada || finalizando) return 0;
-    int id = registrarPedido(montarDemonstracao ? "Nova simulação (com demonstração)" : "Nova simulação");
-    QMetaObject::invokeMethod(
-        executor, [e = executor, id, configuracao, montarDemonstracao] { e->novaSimulacao(id, configuracao, montarDemonstracao); },
-        Qt::QueuedConnection);
-    return id;
+    const QString descricao = montarDemonstracao ? "Nova simulação (com demonstração)" : "Nova simulação";
+    return enfileirar(descricao, [e = executor, descricao, configuracao, montarDemonstracao](int id) {
+        e->novaSimulacao(id, descricao, configuracao, montarDemonstracao);
+    });
 }
 
 int PonteNucleo::encerrarSimulacao() {
-    if (!iniciada || finalizando) return 0;
-    int id = registrarPedido("Encerrar simulação");
-    QMetaObject::invokeMethod(executor, [e = executor, id] { e->encerrarSimulacao(id); }, Qt::QueuedConnection);
-    return id;
+    const QString descricao = "Encerrar simulação";
+    return enfileirar(descricao, [e = executor, descricao](int id) { e->encerrarSimulacao(id, descricao); });
+}
+
+void PonteNucleo::avisarAtividade() {
+    emit atividadeMudou(comandosPendentes(), descricoesPendentes.empty() ? QString() : descricoesPendentes.front());
 }
 
 void PonteNucleo::finalizar() {
@@ -110,33 +80,27 @@ void PonteNucleo::finalizar() {
         return;
     }
     if (finalizando) return;
-    finalizando = true;  // daqui em diante nenhum comando novo é aceito
-    // Entra no FIM da fila do Executor: os comandos já pedidos terminam antes.
-    QMetaObject::invokeMethod(executor, [e = executor] { e->finalizar(); }, Qt::QueuedConnection);
+    finalizando = true;
+    QMetaObject::invokeMethod(executor, &Executor::finalizar, Qt::QueuedConnection);
 }
 
-// =============================================================================
-// Recebimento (sempre na thread da GUI)
-// =============================================================================
 void PonteNucleo::receberPacote(PacotePtr pacote) {
-    if (!finalizada) emit estadoAtualizado(pacote);  // as páginas desenham aqui (chamadas diretas)
-    guiOcupada.store(false);                         // pronto: o Coletor pode mandar o próximo
+    if (!finalizada) emit estadoAtualizado(pacote);
+    guiOcupada = false;
 }
 
 void PonteNucleo::aoConcluirComando(int idComando, QString descricao, bool ok, QString mensagem) {
-    if (!descricoesPendentes.empty()) descricoesPendentes.pop_front();  // terminou o da frente (FIFO)
+    if (!descricoesPendentes.empty()) descricoesPendentes.pop_front();
     emit comandoConcluido(idComando, descricao, ok, mensagem);
     avisarAtividade();
 }
 
 void PonteNucleo::encerrarThreads() {
-    // Neste ponto o Executor já encerrou o núcleo e o Coletor já parou:
-    // as duas threads estão ociosas, então quit()+wait() retornam na hora.
     threadColetor.quit();
     threadExecutor.quit();
     threadColetor.wait();
     threadExecutor.wait();
-    delete coletor;  // seguro: as threads deles já terminaram
+    delete coletor;
     delete executor;
     coletor = nullptr;
     executor = nullptr;

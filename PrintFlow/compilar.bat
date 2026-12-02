@@ -1,9 +1,4 @@
 @echo off
-REM ==========================================================================
-REM  Compila o PrintFlow no Windows SEM CMake.
-REM  Requisito: g++ com suporte a C++20 no PATH (GCC 11 ou mais novo),
-REM  por exemplo WinLibs:  winget install BrechtSanders.WinLibs.POSIX.UCRT
-REM ==========================================================================
 chcp 65001 >nul
 cd /d "%~dp0"
 if not exist build mkdir build
@@ -24,6 +19,9 @@ g++ -std=c++20 -O2 -Wall -Wextra -Isrc ^
     src\interface\Painel.cpp ^
     src\interface\InterfaceTerminal.cpp ^
     src\testes\Cenarios.cpp ^
+    src\testes\CenariosBasicos.cpp ^
+    src\testes\CenariosDeRobustez.cpp ^
+    src\testes\Ferramentas.cpp ^
     -o build\printflow.exe -static -pthread -lwinmm
 if errorlevel 1 (
     echo.

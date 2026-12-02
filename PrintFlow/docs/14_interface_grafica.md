@@ -90,10 +90,12 @@ eventos da thread é o "Receive".
    máximo `weak_ptr` (usado só pelo autoteste para provar que a simulação antiga foi destruída).
 3. **Quem encerra é sempre o Executor, ANTES de soltar a referência.** Assim, a destruição do `PrintFlow`
    (na thread que soltar a última referência) nunca precisa esperar thread nenhuma.
-4. **Troca de simulação:** o Executor primeiro confere a configuração nova (`PrintFlow::podeIniciar`). Se
-   ela for inválida, recusa o pedido e a simulação atual **continua**. Se for válida, encerra a antiga
-   (`encerrar()`, com todos os joins), cria a nova e avisa o Coletor por mensagem. O Coletor solta a antiga e
-   a destruição é imediata.
+4. **Troca de simulação:** o Executor primeiro **cria e inicia** a nova simulação. Se a configuração for
+   inválida (o construtor lança uma exceção) ou o log não puder ser aberto (`iniciar()` lança uma exceção),
+   o pedido é recusado com o motivo e a simulação atual **continua**. Se der certo, ele encerra a antiga
+   (`encerrar()`, com todos os joins), monta a nova e avisa o Coletor por mensagem. O Coletor solta a antiga
+   e a destruição é imediata. Por um instante as duas existem, mas a nova ainda não tem impressoras nem
+   processos.
 5. **Backpressure entre Coletor e GUI** (`guiOcupada`, atômico): se a GUI ainda está desenhando o pacote
    anterior, o Coletor não manda outro e só acumula os eventos novos. A fila de mensagens da GUI nunca
    cresce sem limite. Eventos **podem** ser descartados, mas, enquanto a simulação é observada, sempre são
@@ -118,7 +120,7 @@ eventos da thread é o "Receive".
 | `categoriaDoEvento(tipo)` | `Monitoramento` | filtros por categoria (mesma classificação para CLI e GUI) |
 | `SaudeGeral` em `Metricas` | `Metricas` (a regra saiu do `Painel` da CLI) | uma única regra OPERANDO/DEGRADADO/OFFLINE |
 | campo `entrouNaDLQEm` | `TrabalhoImpressao` + 1 linha em `Spooler::devolverTrabalho` | horário de entrada na DLQ |
-| `cenarios::informacoes()` | `Cenarios` | a página Testes lista os cenários |
+| `cenarios::catalogo()` | `Cenarios` | a página Testes lista os cenários |
 | `montarDemonstracao()` | `interface/Demonstracao.hpp` | o botão Demo e o comando `demo` montam o mesmo cenário |
 
 Para **criar a GUI**, não houve nenhuma mudança em semáforos, mutexes, threads, escalonamento ou falhas. As
@@ -143,10 +145,10 @@ docs 02, 05 e 06.
 | `dialogos/` | formulários: nova impressora/worker/processo, carga, nova simulação, confirmação |
 | `Autoteste` | testes automáticos da ponte e da janela + capturas de tela |
 
-**Tamanho na primeira versão da GUI (linhas de código, sem comentários e linhas em branco):** ponte 356 · janela/tema/histórico 685
-· componentes 829 · páginas e diálogos 1.804 · autoteste 537. São **~4.200** no total, mais do que os
-2.500 a 3.000 estimados no plano. **Para a apresentação, o essencial é a ponte (~360 linhas)**: é ali
-que estão as threads, a troca de mensagens e o ciclo de vida. O resto é desenho de tela.
+**Tamanho (linhas de código, sem linhas em branco):** ponte 336 · janela/tema/histórico 700 · componentes
+830 · páginas e diálogos 1.726 · autoteste 737. São **~4.300** no total. **Para a apresentação, o
+essencial é a ponte (~340 linhas)**: é ali que estão as threads, a troca de mensagens e o ciclo de vida.
+O resto é desenho de tela.
 
 ## 8. Páginas e o que cada uma usa do núcleo
 
@@ -159,7 +161,7 @@ que estão as threads, a troca de mensagens e o ciclo de vida. O resto é desenh
 | Trabalhos | todos os trabalhos (sem repetir), filtro, busca, detalhes; processos | novo processo, gerar carga (`criarProcesso`) |
 | DLQ | motivo, tentativas, horário, páginas preservadas, eventos | reenviar (`reenviarDaDLQ`) |
 | Eventos | log ao vivo, filtros por categoria, busca, eventos descartados | — |
-| Testes | os 25 cenários da CLI, saída ao vivo | executa `printflow.exe --cenario N` em **outro processo** (`QProcess`) |
+| Testes | os 24 cenários da CLI, saída ao vivo | executa `printflow.exe --cenario N` em **outro processo** (`QProcess`) |
 
 Barra superior: **Demo**, **Nova simulação...** (com configuração e velocidade do relógio) e **Encerrar
 simulação**.

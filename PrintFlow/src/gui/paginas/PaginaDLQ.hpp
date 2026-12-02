@@ -1,9 +1,5 @@
 #pragma once
-// =============================================================================
-// PaginaDLQ — Dead Letter Queue: trabalhos que falharam vezes demais.
-// Ação: reenviar -> PrintFlow::reenviarDaDLQ (precisa de vaga no spool; zera
-// as falhas e preserva as páginas já confirmadas).
-// =============================================================================
+
 #include "gui/paginas/Pagina.hpp"
 
 class PainelDetalhes;
@@ -18,7 +14,7 @@ public:
     Tabela* tabela() const { return lista; }
 
 protected:
-    void atualizar(const PacoteDeEstado& pacote, const Historico& historico) override;
+    void atualizar(const PacoteDeEstado& pacote) override;
 
 private:
     void atualizarDetalhes();
@@ -26,5 +22,4 @@ private:
     Tabela* lista;
     PainelDetalhes* detalhes;
     QPushButton* botaoReenviar;
-    const Historico* historico = nullptr;
 };

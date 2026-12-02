@@ -4,7 +4,7 @@
 outros dois integrantes.
 
 Antes de tudo (30 min, todos juntos): compilar (`compilar.bat`), rodar `build\printflow.exe --testes` e
-anotar se todos os 25 cenários passaram. Depois `build\printflow.exe`, `demo`, `monitor 20`.
+anotar se todos os 24 cenários passaram. Depois `build\printflow.exe`, `demo`, `monitor 20`.
 
 ---
 
@@ -52,7 +52,7 @@ sem medo.**
 
 | Tempo | Estudo | Prática |
 |---|---|---|
-| 45 min | Doc 14 §3 a §5 e `src/gui/PonteNucleo.cpp`, `Coletor.cpp`, `Executor.cpp` (~360 linhas: é o que importa) | explicar no quadro as 3 threads da GUI e por que a tela nunca trava um mutex do núcleo |
+| 45 min | Doc 14 §3 a §5 e `src/gui/PonteNucleo.cpp`, `Coletor.cpp`, `Executor.cpp` (~340 linhas com os headers: é o que importa) | explicar no quadro as 3 threads da GUI e por que a tela nunca trava um mutex do núcleo |
 | 30 min | Percorrer as 8 páginas com `Demo` rodando | para cada página, dizer de qual campo da `FotoSistema` vem cada número |
 | 15 min | Rodar `build-gui\printflow_gui.exe --autoteste` e ler o `autoteste_gui.txt` | explicar o teste "remoção graciosa não bloqueia a GUI" |
 
@@ -67,7 +67,7 @@ Faça cada um, **compile**, rode o que está indicado, observe e **desfaça** (o
 
 ### Integrante 1 — Fila e escalonamento
 
-1. **Alterar a velocidade de uma impressora.** Em `InterfaceTerminal::montarDemonstracao`, troque
+1. **Alterar a velocidade de uma impressora.** Em `interface/Demonstracao.hpp` (`montarDemonstracao`), troque
    `"Matricial-C", 1.0` por `0.5`. **Esperado:** no `demo`, a Matricial-C fica com a utilização alta e
    demora mais; `relatorio` mostra retornos maiores para o que ela imprimiu.
 2. **Adicionar uma nova impressora pela linha de comando.** `add-impressora Turbo 8` durante um `carga 5 10`.
@@ -81,28 +81,30 @@ Faça cada um, **compile**, rode o que está indicado, observe e **desfaça** (o
    (Porque ele chega sozinho e encontra a impressora livre: o SJF só escolhe entre trabalhos que estão
    esperando **ao mesmo tempo**.)
 4. **Quebrar o FIFO de propósito.** Em `Escalonador::escolherTrabalho`, troque `return 0;` por
-   `return fila.size() - 1;` (LIFO). **Esperado:** cenários 2, 9 e 15 falham. Explique por quê e desfaça.
+   `return fila.size() - 1;` (LIFO). **Esperado:** cenários 2, 9, 15 e 24 falham. Explique por quê e desfaça.
 
 ### Integrante 2 — Sincronização
 
 5. **Alterar o limite da fila.** Rode com `--capacidade 3 --espera-vaga 0` e faça `carga 2 10` sem
    impressoras. **Esperado:** só 3 aceitos; os outros `TRABALHO_REJEITADO`; `metricas` mostra os rejeitados.
-6. **Remover o mutex da fila** (só para ver): em `Spooler::enviarTrabalho`, comente a linha do `lock_guard`.
-   Rode `--cenario 13` algumas vezes. **Esperado:** pode passar algumas vezes e falhar em outras (ids
-   repetidos, contagem errada, ou até travar). Esse é o comportamento típico de uma condição de corrida.
-   Desfaça.
-7. **Provocar um deadlock de verdade (ordem de travas invertida):** em `Impressora::executar`, mova a linha
-   `if (ficouLivre) avisarQueFicouLivre();` para **antes** de `trava.unlock();`. Agora a impressora segura o
-   próprio mutex e pede o `mutexRegistro`, enquanto o escalonador segura o `mutexRegistro` e pede o mutex
-   da impressora (em `estaDisponivel`). Rode `--cenario 13`. **Esperado:** é muito provável que o cenário
-   pare de progredir e que o programa não termine (use `Ctrl+C`). Desenhe o ciclo de espera no papel,
-   aponte as 4 condições de Coffman e desfaça.
+6. **Remover o mutex da fila** (só para ver): em `Spooler::enviarTrabalho`, troque
+   `std::unique_lock<std::mutex> trava(mutexFila);` por
+   `std::mutex outra; std::unique_lock<std::mutex> trava(outra);` (uma trava que ninguém mais usa: é como não
+   travar). Rode `--cenario 13` e `--cenario 17` algumas vezes. **Esperado:** pode passar algumas vezes e
+   falhar em outras (ids repetidos, contagem errada ou até o programa cair). Esse é o comportamento típico de
+   uma condição de corrida. Desfaça.
+7. **Provocar um deadlock de verdade (ordem de travas invertida):** em `Impressora::entregarTrabalho`, mova a
+   linha `avisarQueFicouLivre();` para **antes** de `trava.unlock();`. Agora a impressora segura o próprio
+   mutex e pede o `mutexRegistro`, enquanto o escalonador segura o `mutexRegistro` e pede o mutex da
+   impressora (em `estaDisponivel`). Rode `--cenario 13`. **Esperado:** é muito provável que o cenário pare
+   de progredir; depois de 60 s, o prazo do cenário encerra o programa com "o cenário travou". Desenhe o
+   ciclo de espera no papel, aponte as 4 condições de Coffman e desfaça.
 8. **Ver o deadlock isolado:** rode `build\deadlock_didatico.exe` e explique as 4 condições de Coffman.
 
 ### Integrante 3 — Falhas e observabilidade
 
-9. **Alterar o limite de tentativas.** Rode `--cenario 12` e depois, em `Cenarios.cpp` (`cenario12`), troque
-   `config.limiteDeFalhas = 3;` por `5`. **Esperado:** o cenário falha, porque depois de 3 falhas o trabalho
+9. **Alterar o limite de tentativas.** Rode `--cenario 12` e depois, em `testes/Ferramentas.cpp`
+   (`configuracaoDeTeste`), troque `config.limiteDeFalhas = 3;` por `5` e rode `--cenario 12` de novo. **Esperado:** o cenário falha, porque depois de 3 falhas o trabalho
    ainda está na fila e não na DLQ. Entenda e desfaça. Depois, no modo interativo, use `--limite-falhas 0`
    e veja que nada vai para a DLQ.
 10. **Desativar o monitoramento.** No modo interativo: `demo`, `monitoramento off`, `monitor 10`,
@@ -120,6 +122,7 @@ Faça cada um, **compile**, rode o que está indicado, observe e **desfaça** (o
 13. **Nova métrica:** em `Metricas.cpp`, exporte `printflow_dlq_reenvios_total` usando `m.reenviados`.
     Rode `prometheus` e confira.
 14. **Novo critério de desempate:** em `Escalonador::escolherImpressora`, em caso de empate de velocidade,
-    escolha a de **maior** id. Rode o cenário 3 e veja a distribuição mudar (o cenário continua passando).
-15. **Explique, sem rodar:** o que aconteceria se `Spooler::devolverTrabalho` usasse `fila.push_back` em vez
-    de `inserirNaOrdemDeChegada`? (Resposta no doc 03, seção Spooler.)
+    escolha a de **maior** id. Rode o cenário 3 e veja a distribuição mudar (ele continua passando; o 24,
+    que confere esse desempate, falha).
+15. **Explique, sem rodar:** o que aconteceria se `Spooler::inserirNaFila` usasse `fila.push_back` em vez de
+    procurar a posição pela ordem de chegada? (Resposta no doc 03, seção Spooler; o cenário 24 confere.)

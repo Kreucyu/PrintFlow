@@ -38,10 +38,6 @@
 #include "interface/Demonstracao.hpp"
 
 namespace {
-
-// =============================================================================
-// Ferramentas
-// =============================================================================
 class RegistroDoTeste {
 public:
     explicit RegistroDoTeste(const QString& arquivo) {
@@ -65,7 +61,6 @@ private:
     std::ofstream saida;
 };
 
-// Processa eventos da GUI até a condição ficar verdadeira (ou estourar o tempo).
 bool esperar(const std::function<bool()>& condicao, int limiteMs) {
     QElapsedTimer relogio;
     relogio.start();
@@ -77,8 +72,6 @@ bool esperar(const std::function<bool()>& condicao, int limiteMs) {
     return true;
 }
 
-// Mede o maior intervalo entre dois "tiques" de 5 ms da thread da GUI.
-// Se a GUI ficasse bloqueada, esse intervalo ficaria grande.
 class MedidorDeLatencia {
 public:
     MedidorDeLatencia() {
@@ -103,13 +96,12 @@ private:
     qint64 maximo = 0;
 };
 
-// Tudo o que chegou à thread da GUI pela ponte.
 struct Observador {
     PacotePtr ultimo;
     int pacotes = 0;
     std::map<int, std::vector<Evento>> eventosPorSimulacao;
     long long eventosPerdidos = 0;
-    std::map<int, std::pair<bool, QString>> resultados;  // idComando -> (ok, mensagem)
+    std::map<int, std::pair<bool, QString>> resultados;
     std::vector<int> ordemDeConclusao;
     std::set<QString> textosEmExecucao;
     int maiorPendencia = 0;
@@ -138,7 +130,6 @@ int contarEventos(const std::vector<Evento>& eventos, TipoEvento tipo) {
     return static_cast<int>(std::count_if(eventos.begin(), eventos.end(), [&](const Evento& e) { return e.tipo == tipo; }));
 }
 
-// Comando que adiciona uma impressora e devolve o id na mensagem.
 AcaoDeComando adicionar(const std::string& nome, double velocidade) {
     return [nome, velocidade](PrintFlow& sistema) {
         int id = sistema.adicionarImpressora(nome, velocidade);
@@ -146,7 +137,6 @@ AcaoDeComando adicionar(const std::string& nome, double velocidade) {
     };
 }
 
-// Comando que remove uma impressora pelo NOME (o id é procurado na thread do Executor).
 AcaoDeComando removerPorNome(const std::string& nome, bool graciosa) {
     return [nome, graciosa](PrintFlow& sistema) {
         for (const FotoWorker& worker : sistema.foto(0).workers) {
@@ -167,9 +157,6 @@ AcaoDeComando criarProcesso(const std::string& nome, std::vector<PedidoDeImpress
     };
 }
 
-// =============================================================================
-// Testes da ponte (Etapa 2)
-// =============================================================================
 void testarPonte(RegistroDoTeste& r) {
     PonteNucleo ponte;
     Observador obs;
@@ -193,7 +180,6 @@ void testarPonte(RegistroDoTeste& r) {
     auto concluiu = [&](int id) { return obs.resultados.count(id) > 0; };
     auto okDe = [&](int id) { return concluiu(id) && obs.resultados[id].first; };
 
-    // ----- 1. Primeiro pacote ------------------------------------------------------------
     r.secao("Ponte 1: inicialização");
     ponte.iniciar(configuracaoRapida());
     bool chegou = esperar([&] { return obs.ultimo && obs.ultimo->idSimulacao == 1; }, 5000);
@@ -201,14 +187,12 @@ void testarPonte(RegistroDoTeste& r) {
     r.verificar(chegou && obs.ultimo->foto.workers.size() == 1 && obs.ultimo->foto.workers[0].nome == "worker-1",
                 "o pacote reflete o núcleo real: worker-1 criado pelo Executor");
 
-    // ----- 2. Comando simples -----------------------------------------------------------------
     r.secao("Ponte 2: comando e reflexo no pacote");
     int idA = ponte.enviarComando("Adicionar impressora A", adicionar("A", 2.0));
     r.verificar(idA > 0 && esperar([&] { return concluiu(idA); }, 5000) && okDe(idA), "o comando foi executado no Executor");
     r.verificar(esperar([&] { return obs.ultimo && acharImpressora(*obs.ultimo, "A") != nullptr; }, 3000),
                 "a impressora A aparece no pacote seguinte");
 
-    // ----- 3. Dados reais (checkpoint) --------------------------------------------------------
     r.secao("Ponte 3: métricas reais e eventos sem perda");
     ponte.enviarComando("Processo do checkpoint",
                         criarProcesso("Checkpoint", {{"J1", 30}, {"J2", 2}, {"J3", 60}, {"J4", 4}, {"J5", 12}}));
@@ -232,7 +216,6 @@ void testarPonte(RegistroDoTeste& r) {
     }
     r.verificar(sequenciaContinua && obs.eventosPerdidos == 0, "números de sequência dos eventos sem lacunas");
 
-    // ----- 4. Responsividade durante comando demorado ----------------------------------------
     r.secao("Ponte 4: remoção GRACIOSA (demorada) não bloqueia a GUI");
     ponte.enviarComando("Processo longo", criarProcesso("Longo", {{"longo.pdf", 150}}));
     bool imprimindo = esperar([&] {
@@ -255,8 +238,7 @@ void testarPonte(RegistroDoTeste& r) {
     r.verificar(latencia.maximoMs() < 200, "a thread da GUI nunca ficou bloqueada (< 200 ms)");
     r.verificar(obs.textosEmExecucao.count("Remover impressora A (graciosa)") == 1,
                 "a GUI foi avisada de qual comando estava em execução");
-    // A foto é tirada por partes (Spooler, depois impressoras): num pacote isolado
-    // um trabalho "em trânsito" pode não aparecer. Por isso esperamos o estado final.
+
     auto longoConcluidoSemInterrupcao = [&] {
         if (!obs.ultimo) return false;
         for (const TrabalhoImpressao& t : obs.ultimo->foto.spooler.concluidos) {
@@ -269,7 +251,6 @@ void testarPonte(RegistroDoTeste& r) {
     }, 3000);
     r.verificar(graciosaCorreta, "graciosa: longo.pdf foi concluído sem interrupção e A saiu do sistema");
 
-    // ----- 5. Ids inválidos ----------------------------------------------------------------------
     r.secao("Ponte 5: pedido inválido");
     int idInvalido = ponte.enviarComando("Remover impressora 999", [](PrintFlow& s) {
         return s.removerImpressora(999, false) ? ResultadoComando::sucesso()
@@ -279,7 +260,6 @@ void testarPonte(RegistroDoTeste& r) {
                     !obs.resultados[idInvalido].second.isEmpty(),
                 "o núcleo recusa com segurança e a GUI recebe a mensagem");
 
-    // ----- 6. Rajada de comandos --------------------------------------------------------------
     r.secao("Ponte 6: rajada de 40 comandos mantém a ordem");
     std::vector<int> rajada;
     obs.ordemDeConclusao.clear();
@@ -295,7 +275,6 @@ void testarPonte(RegistroDoTeste& r) {
     r.verificar(ponte.comandosPendentes() == 0, "nenhum comando ficou pendente");
     r.info("maior fila de comandos pendentes vista pela GUI: " + std::to_string(obs.maiorPendencia));
 
-    // ----- 7. Troca de simulação com o sistema ocupado -------------------------------------------
     r.secao("Ponte 7: nova simulação enquanto a anterior trabalha");
     ponte.enviarComando("Impressora B", adicionar("B", 1.0));
     std::vector<PedidoDeImpressao> muitos;
@@ -309,7 +288,6 @@ void testarPonte(RegistroDoTeste& r) {
     bool destruida = esperar([&] { return !ponte.simulacoesCriadas().empty() && ponte.simulacoesCriadas()[0].expired(); }, 5000);
     r.verificar(destruida, "a simulação #1 foi destruída (nenhuma referência sobrou)");
 
-    // ----- 8. Encerrar e tentar usar ----------------------------------------------------------------
     r.secao("Ponte 8: encerrar simulação");
     int idEncerrar = ponte.encerrarSimulacao();
     r.verificar(esperar([&] { return okDe(idEncerrar); }, 10000), "encerramento concluído pelo Executor");
@@ -319,7 +297,6 @@ void testarPonte(RegistroDoTeste& r) {
     r.verificar(esperar([&] { return concluiu(idDepois); }, 3000) && !obs.resultados[idDepois].first,
                 "comandos numa simulação encerrada são recusados com mensagem");
 
-    // ----- 9. Nova simulação com demonstração ---------------------------------------------------------
     r.secao("Ponte 9: nova simulação com demonstração");
     ponte.novaSimulacao(configuracaoRapida(), true);
     bool demo = esperar([&] {
@@ -330,7 +307,6 @@ void testarPonte(RegistroDoTeste& r) {
     r.verificar(esperar([&] { return ponte.simulacoesCriadas().size() == 3 && ponte.simulacoesCriadas()[1].expired(); }, 5000),
                 "a simulação #2 (encerrada) também foi destruída na troca");
 
-    // ----- 10. Finalização com tudo rodando -------------------------------------------------------------
     r.secao("Ponte 10: finalizar com threads ocupadas");
     latencia.zerar();
     QElapsedTimer relogioFinal;
@@ -348,12 +324,7 @@ void testarPonte(RegistroDoTeste& r) {
     r.verificar(ponte.enviarComando("depois do fim", adicionar("X", 1.0)) == 0, "depois de finalizar, nenhum comando é aceito");
 }
 
-// =============================================================================
-// Testes de robustez da ponte: entradas inválidas, troca durante um comando
-// demorado, reenvio duplicado e contagem dos eventos perdidos
-// =============================================================================
 void testarRobustez(RegistroDoTeste& r) {
-    // ----- 1. Diálogo "Novo processo" -----------------------------------------------------
     r.secao("Robustez 1: o diálogo \"Novo processo\" usa as mesmas regras da CLI");
     std::vector<PedidoDeImpressao> pedidos;
     r.verificar(dialogos::lerPedidos("a.pdf 3\nb.pdf 5 1,5", pedidos).isEmpty() && pedidos.size() == 2 &&
@@ -391,9 +362,7 @@ void testarRobustez(RegistroDoTeste& r) {
         ordem.push_back(id);
     });
     auto concluiu = [&](int id) { return esperar([&] { return resultados.count(id) > 0; }, 15000); };
-    // Espera o comando terminar e só DEPOIS lê a resposta. Não use
-    // resultados[id] direto nos argumentos de verificar(): a ordem de avaliação
-    // não é definida, e o operador [] criaria uma resposta vazia antes da espera.
+
     struct Resposta {
         bool chegou = false;
         bool ok = false;
@@ -409,7 +378,6 @@ void testarRobustez(RegistroDoTeste& r) {
         return resposta;
     };
 
-    // ----- 2. Configuração inválida não derruba a simulação atual -------------------------
     r.secao("Robustez 2: uma nova simulação inválida não derruba a atual");
     ponte.iniciar(configuracaoRapida());
     esperar([&] { return ultimo && ultimo->idSimulacao == 1; }, 5000);
@@ -428,7 +396,6 @@ void testarRobustez(RegistroDoTeste& r) {
                     ultimo->idSimulacao == 1 && !ultimo->simulacaoEncerrada,
                 "a simulação #1 continua viva e aceitando comandos");
 
-    // ----- 3. Troca de simulação durante um comando demorado ------------------------------
     r.secao("Robustez 3: trocar de simulação durante uma remoção graciosa");
     ponte.enviarComando("Processo longo", criarProcesso("Longo", {{"longo.pdf", 80}}));
     esperar([&] {
@@ -451,7 +418,6 @@ void testarRobustez(RegistroDoTeste& r) {
     r.verificar(esperar([&] { return ultimo->idSimulacao == 2 && ponte.simulacoesCriadas()[0].expired(); }, 5000),
                 "a simulação #2 assumiu e a #1 foi destruída");
 
-    // ----- 4. Eventos perdidos no núcleo x descartados pela GUI ---------------------------
     auto gerarEventos = [](int quantidade) {
         return [quantidade](PrintFlow& sistema) {
             for (int i = 0; i < quantidade; i++) sistema.monitoramento().registrar(TipoEvento::SISTEMA, "teste", "rajada");
@@ -477,7 +443,6 @@ void testarRobustez(RegistroDoTeste& r) {
                 "rajada acima do limite do Coletor: " + std::to_string(recebidos) + " recebidos + " +
                     std::to_string(descartados) + " descartados pela GUI = " + std::to_string(ultimaSequencia));
 
-    // O Coletor sozinho, nesta thread e sem timer: os números são sempre os mesmos.
     auto coletarDe = [](int eventosNoNucleo, int limiteDoNucleo) {
         Configuracao config = configuracaoRapida();
         config.maximoDeEventosGuardados = limiteDoNucleo;
@@ -489,7 +454,7 @@ void testarRobustez(RegistroDoTeste& r) {
         Coletor coletor(1000, guiOcupada);
         PacotePtr recebido;
         QObject::connect(&coletor, &Coletor::estadoAtualizado, [&](PacotePtr p) { recebido = p; });
-        coletor.definirSimulacao(simulacao);  // coleta uma vez, na hora
+        coletor.definirSimulacao(simulacao);
         return recebido;
     };
     const PacotePtr daGui = coletarDe(rajada, 100000);
@@ -511,7 +476,6 @@ void testarRobustez(RegistroDoTeste& r) {
                     historico.eventos().size() == Historico::MAXIMO_DE_EVENTOS,
                 "o histórico separa os perdidos no núcleo (7) dos descartados pela GUI (4 do Coletor + 10 dele)");
 
-    // ----- 5. Reenvio duplicado -----------------------------------------------------------
     r.secao("Robustez 5: dois pedidos para reenviar o mesmo trabalho");
     Configuracao umaFalha = configuracaoRapida();
     umaFalha.limiteDeFalhas = 1;
@@ -543,7 +507,6 @@ void testarRobustez(RegistroDoTeste& r) {
     r.verificar(esperar([&] { return ultimo->foto.spooler.dlq.empty() && ultimo->foto.spooler.fila.size() == 1; }, 3000),
                 "o trabalho aparece uma única vez na fila");
 
-    // ----- 6. Fechar durante uma remoção graciosa -----------------------------------------
     r.secao("Robustez 6: fechar o programa durante uma remoção graciosa");
     ponte.enviarComando("Reparar F", [idF](PrintFlow& s) {
         return s.repararImpressora(idF) ? ResultadoComando::sucesso() : ResultadoComando::falha("não reparou");
@@ -565,9 +528,6 @@ void testarRobustez(RegistroDoTeste& r) {
                 "todas as simulações foram destruídas");
 }
 
-// =============================================================================
-// Testes da janela (Etapa 4): as mesmas ações dos botões, conferidas na tela
-// =============================================================================
 QString celula(Tabela* tabela, int linha, int coluna) {
     return tabela->visao()->model()->index(linha, coluna).data().toString();
 }
@@ -593,7 +553,7 @@ void testarJanela(RegistroDoTeste& r) {
     QObject::connect(&ponte, &PonteNucleo::comandoConcluido,
                      [&](int id, QString, bool ok, QString mensagem) { resultados[id] = {ok, mensagem}; });
     auto ok = [&](int id) { return esperar([&] { return resultados.count(id) > 0; }, 15000) && resultados[id].first; };
-    // Espera a PRÓXIMA foto chegar e ser desenhada (as páginas leem da mesma foto).
+
     auto proximaFoto = [&] {
         PacotePtr anterior = ultimo;
         return esperar([&] { return ultimo && ultimo != anterior; }, 3000);
@@ -604,14 +564,12 @@ void testarJanela(RegistroDoTeste& r) {
     janela.resize(1440, 900);
     janela.show();
 
-    // ----- J1. Abertura --------------------------------------------------------------
     r.secao("Janela 1: abertura e saúde inicial");
     r.verificar(janela.quantidadeDePaginas() == 8, "8 páginas: Dashboard, Impressoras, Workers, Spool, Trabalhos, DLQ, Eventos, Testes");
     r.verificar(esperar([&] { return ultimo != nullptr; }, 5000) && proximaFoto(), "a janela recebeu as fotos do núcleo");
     r.verificar(janela.dashboard()->textoDaSaude() == "OFFLINE",
                 "sem impressoras, o Dashboard mostra OFFLINE (mesma regra da CLI): " + janela.dashboard()->textoDaSaude().toStdString());
 
-    // ----- J2. Workers e impressoras pelas páginas ------------------------------------------
     r.secao("Janela 2: administrar workers e impressoras pelas páginas");
     r.verificar(ok(janela.workers()->adicionar("worker-2")), "Workers > Adicionar: worker-2 criado");
     esperar([&] { return ultimo && acharWorker(*ultimo, "worker-2") != nullptr; }, 3000);
@@ -627,7 +585,6 @@ void testarJanela(RegistroDoTeste& r) {
     janela.irParaPagina(2);
     r.verificar(proximaFoto() && janela.workers()->tabela()->quantidadeDeLinhas() == 2, "a tabela de workers tem 2 linhas");
 
-    // ----- J3. Carga e coerência tela × núcleo ---------------------------------------------------
     r.secao("Janela 3: carga e números da tela iguais aos do núcleo");
     r.verificar(ok(janela.trabalhos()->gerarCarga(4, 6, 30)), "Trabalhos > Gerar carga: 4 processos × 6 trabalhos");
     esperar([&] { return ultimo && ultimo->metricas.recebidos == 24; }, 10000);
@@ -661,7 +618,6 @@ void testarJanela(RegistroDoTeste& r) {
     janela.trabalhos()->filtrar("", "");
     r.verificar(concluidosNaTela == 24 && buscaPorId == 1, "filtro por estado (24 CONCLUIDO) e busca por ID (J7 → 1 linha)");
 
-    // ----- J4. Indicador de comando durante operação demorada -------------------------------------
     r.secao("Janela 4: indicador \"Executando...\" durante a remoção graciosa");
     int idLaser = 0;
     for (const FotoImpressora& i : acharWorker(*ultimo, "worker-1")->impressoras) {
@@ -687,7 +643,6 @@ void testarJanela(RegistroDoTeste& r) {
     r.verificar(latencia.maximoMs() < 250, "a janela não travou durante o comando (maior travada: " +
                                                std::to_string(latencia.maximoMs()) + " ms)");
 
-    // ----- J5. Falha e recuperação de worker na tela --------------------------------------------------
     r.secao("Janela 5: falha e recuperação de worker");
     janela.irParaPagina(2);
     r.verificar(ok(janela.workers()->simularFalha(idWorker2)), "Workers > Simular falha (worker-2)");
@@ -705,7 +660,6 @@ void testarJanela(RegistroDoTeste& r) {
                     esperar([&] { return ultimo && acharWorker(*ultimo, "worker-2")->estado == EstadoWorker::ONLINE; }, 10000),
                 "Workers > Recuperar: worker-2 volta a ONLINE");
 
-    // ----- J6. Eventos e filtros --------------------------------------------------------------------------
     r.secao("Janela 6: eventos em tempo real e filtros por categoria");
     janela.irParaPagina(6);
     proximaFoto();
@@ -725,7 +679,6 @@ void testarJanela(RegistroDoTeste& r) {
     r.verificar(janela.eventos()->tabela()->quantidadeDeLinhas() == static_cast<int>(janela.historicoDaGui().eventos().size()),
                 "sem filtro, todos os eventos guardados aparecem");
 
-    // ----- J7. Nova simulação + DLQ e reenvio ----------------------------------------------------------------
     r.secao("Janela 7: nova simulação (limite de falhas = 1), DLQ e reenvio");
     Configuracao umaFalha = configuracaoRapida();
     umaFalha.limiteDeFalhas = 1;
@@ -752,22 +705,20 @@ void testarJanela(RegistroDoTeste& r) {
                     esperar([&] { return janela.dlq()->tabela()->quantidadeDeLinhas() == 0; }, 3000),
                 "o trabalho reenviado foi concluído e a DLQ esvaziou na tela");
 
-    // ----- J8. Página de testes (processo separado) ------------------------------------------------------------
     r.secao("Janela 8: página Testes executa um cenário da CLI em outro processo");
     janela.irParaPagina(7);
     bool iniciou = janela.testes()->executar(15);
     r.verificar(iniciou, "o cenário 15 começou (" + janela.testes()->caminhoDoExecutavel().toStdString() + ")");
-    r.verificar(iniciou && esperar([&] { return !janela.testes()->executando(); }, 60000) && janela.testes()->resultado(15) == 1,
+    r.verificar(iniciou && esperar([&] { return !janela.testes()->executando(); }, 60000) && janela.testes()->resultado(15) == ResultadoDoCenario::PASSOU,
                 "o cenário 15 (checkpoint determinístico) passou e a GUI leu o resultado");
 
-    // ----- J9. Fechamento seguro ----------------------------------------------------------------------------------
     r.secao("Janela 9: fechar a janela com tudo rodando");
     janela.trabalhos()->gerarCarga(5, 10, 40);
     esperar([&] { return ultimo && ultimo->metricas.recebidos > 10; }, 5000);
     latencia.zerar();
     QElapsedTimer relogio;
     relogio.start();
-    janela.close();  // o fechamento é adiado até a ponte terminar
+    janela.close();
     bool fechou = esperar([&] { return ponte.estaFinalizada() && !janela.isVisible(); }, 15000);
     r.verificar(fechou, "a janela fechou depois de encerrar o núcleo (" + std::to_string(relogio.elapsed()) + " ms)");
     r.verificar(latencia.maximoMs() < 250, "a janela não travou durante o encerramento (maior travada: " +
@@ -777,9 +728,6 @@ void testarJanela(RegistroDoTeste& r) {
                 "nenhuma simulação ficou viva (todas as threads do núcleo terminaram)");
 }
 
-// =============================================================================
-// Capturas de tela: um estado "de apresentação" com dados reais
-// =============================================================================
 void capturarTelas(RegistroDoTeste& r, const QString& pasta) {
     QDir().mkpath(pasta);
     PonteNucleo ponte;
@@ -787,11 +735,11 @@ void capturarTelas(RegistroDoTeste& r, const QString& pasta) {
     PacotePtr ultimo;
     QObject::connect(&ponte, &PonteNucleo::estadoAtualizado, [&](PacotePtr p) { ultimo = p; });
 
-    Configuracao config;  // relógio padrão (1 s = 100 ms), como na apresentação
+    Configuracao config;
     config.intervaloHeartbeat = 1.0;
     config.limiteDegradado = 3.0;
     config.timeoutOffline = 8.0;
-    config.limiteDeFalhas = 1;  // a queda do worker-2 manda o trabalho dele para a DLQ (para a captura)
+    config.limiteDeFalhas = 1;
     ponte.iniciar(config);
     janela.resize(1440, 900);
     janela.show();
@@ -800,13 +748,13 @@ void capturarTelas(RegistroDoTeste& r, const QString& pasta) {
         return montarDemonstracao(s) > 0 ? ResultadoComando::sucesso() : ResultadoComando::falha("demo");
     });
     janela.trabalhos()->gerarCarga(8, 8, 40);
-    esperar([&] { return false; }, 3500);  // deixa a simulação andar ~35 s simulados
+    esperar([&] { return false; }, 3500);
     int idWorker2 = 0;
     for (const FotoWorker& w : ultimo->foto.workers) {
         if (w.nome == "worker-2") idWorker2 = w.id;
     }
     janela.workers()->simularFalha(idWorker2);
-    // Espera o worker-2 cair (OFFLINE): o trabalho dele vai para a DLQ e a fila continua cheia.
+
     esperar([&] { return ultimo && !ultimo->foto.spooler.dlq.empty(); }, 5000);
 
     const char* nomes[] = {"01_dashboard", "02_impressoras", "03_workers", "04_spool", "05_trabalhos", "06_dlq",
@@ -826,8 +774,7 @@ void capturarTelas(RegistroDoTeste& r, const QString& pasta) {
     janela.close();
     esperar([&] { return ponte.estaFinalizada(); }, 15000);
 }
-
-}  // namespace
+}
 
 int executarAutoteste(const QString& pastaDeCapturas, const QString& arquivoDeRelatorio) {
     RegistroDoTeste registro(arquivoDeRelatorio);

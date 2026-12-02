@@ -1,11 +1,30 @@
 #include "gui/paginas/Pagina.hpp"
 
+#include <QHBoxLayout>
 #include <QLabel>
 #include <QPushButton>
+#include <QSplitter>
+#include <QVBoxLayout>
+
+#include "gui/componentes/Tabela.hpp"
+
+int Pagina::pedir(const QString& descricao, const QString& sucesso, const QString& falha,
+                  std::function<bool(PrintFlow&)> acao) {
+    return pedir(descricao, [sucesso, falha, acao = std::move(acao)](PrintFlow& sistema) {
+        return acao(sistema) ? ResultadoComando::sucesso(sucesso) : ResultadoComando::falha(falha);
+    });
+}
+
+void Pagina::aoClicar(QPushButton* botao, Tabela* tabela, std::function<void(int)> acao) {
+    connect(botao, &QPushButton::clicked, this, [tabela, acao = std::move(acao)] {
+        const int id = tabela->chaveSelecionada().toInt();
+        if (id > 0) acao(id);
+    });
+}
 
 QPushButton* Pagina::criarBotao(const QString& texto, const QString& tipo, QWidget* pai) {
     auto* botao = new QPushButton(texto, pai);
-    if (!tipo.isEmpty()) botao->setProperty("tipo", tipo);  // "primario" ou "perigo" (ver Tema.cpp)
+    if (!tipo.isEmpty()) botao->setProperty("tipo", tipo);
     botao->setCursor(Qt::PointingHandCursor);
     return botao;
 }
@@ -21,4 +40,28 @@ QLabel* Pagina::criarTextoFraco(const QString& texto, QWidget* pai) {
     rotulo->setObjectName("TextoFraco");
     rotulo->setWordWrap(true);
     return rotulo;
+}
+
+QHBoxLayout* Pagina::criarBarra(std::initializer_list<QPushButton*> botoes) {
+    auto* barra = new QHBoxLayout();
+    barra->setSpacing(8);
+    for (QPushButton* botao : botoes) barra->addWidget(botao);
+    return barra;
+}
+
+QSplitter* Pagina::criarDivisor(Qt::Orientation orientacao, QWidget* principal, QWidget* secundario) {
+    auto* divisor = new QSplitter(orientacao);
+    divisor->addWidget(principal);
+    divisor->addWidget(secundario);
+    divisor->setStretchFactor(0, 3);
+    divisor->setStretchFactor(1, 1);
+    divisor->setChildrenCollapsible(false);
+    return divisor;
+}
+
+QVBoxLayout* Pagina::criarLayout() {
+    auto* layout = new QVBoxLayout(this);
+    layout->setContentsMargins(20, 18, 20, 20);
+    layout->setSpacing(10);
+    return layout;
 }

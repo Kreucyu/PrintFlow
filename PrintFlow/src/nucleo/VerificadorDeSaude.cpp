@@ -1,10 +1,8 @@
 #include "nucleo/VerificadorDeSaude.hpp"
 
 #include <algorithm>
-#include <string>
 
 #include "nucleo/Formatacao.hpp"
-#include "nucleo/GerenciadorImpressoras.hpp"
 #include "nucleo/Relogio.hpp"
 
 VerificadorDeSaude::VerificadorDeSaude(const Configuracao& config, const Relogio& relogio,
@@ -30,72 +28,34 @@ void VerificadorDeSaude::encerrar() {
 
 void VerificadorDeSaude::executar() {
     std::unique_lock<std::mutex> trava(mutex);
-    while (true) {
-        // Dorme um intervalo de heartbeat. Acorda antes se for encerrado.
-        // (wait_for com predicado: nada de busy waiting.)
-        cv.wait_for(trava, relogio.paraDuracaoReal(config.intervaloHeartbeat), [this] { return parar; });
-        if (parar) return;
-
-        trava.unlock();  // não precisamos desta trava para verificar
+    while (!cv.wait_for(trava, relogio.paraDuracaoReal(config.intervaloHeartbeat), [this] { return parar; })) {
         verificarUmaVez();
-        trava.lock();
     }
 }
 
 void VerificadorDeSaude::verificarUmaVez() {
-    const double agora = relogio.agora();
-
-    for (SaudeDoWorker worker : gerenciador.lerSaudeDosWorkers()) {
-        // ----- 1) Heartbeat simulado: worker saudável "responde" -------------
-        if (!worker.falhaSimulada) {
-            gerenciador.registrarHeartbeat(worker.id, agora);
-            worker.ultimoHeartbeat = agora;
-        }
-
-        // ----- 2) Atraso desde o último heartbeat ------------------------------
-        // "Respondeu" exige estar dentro dos DOIS limites. Se timeoutOffline for
-        // menor que limiteDegradado, olhar só para limiteDegradado faria um
-        // worker mudo sair de OFFLINE sem ter mandado nenhum heartbeat.
-        const double atraso = agora - worker.ultimoHeartbeat;
-        const bool respondeu = atraso <= std::min(config.limiteDegradado, config.timeoutOffline);
-        std::string motivo = respondeu ? "heartbeat em dia" : "sem heartbeat há " + segundos(atraso);
-
-        // ----- 3) Máquina de estados ---------------------------------------------
-        EstadoWorker novoEstado = worker.estado;
-        switch (worker.estado) {
-            case EstadoWorker::ONLINE:
-                if (atraso > config.timeoutOffline) novoEstado = EstadoWorker::OFFLINE;
-                else if (atraso > config.limiteDegradado) novoEstado = EstadoWorker::DEGRADED;
-                break;
-
-            case EstadoWorker::DEGRADED:
-                if (atraso > config.timeoutOffline) novoEstado = EstadoWorker::OFFLINE;
-                else if (respondeu) novoEstado = EstadoWorker::ONLINE;
-                break;
-
-            case EstadoWorker::OFFLINE:
-                if (respondeu) {
-                    novoEstado = EstadoWorker::RECOVERING;
-                    heartbeatsSeguidos[worker.id] = 1;
-                    motivo = "voltou a mandar heartbeat";
-                }
-                break;
-
-            case EstadoWorker::RECOVERING:
-                if (!respondeu) {
-                    novoEstado = EstadoWorker::OFFLINE;  // caiu de novo durante a recuperação
-                } else {
-                    int seguidos = ++heartbeatsSeguidos[worker.id];
-                    if (seguidos >= config.heartbeatsParaRecuperar) {
-                        novoEstado = EstadoWorker::ONLINE;
-                        motivo = std::to_string(seguidos) + " heartbeats seguidos";
-                    }
-                }
-                break;
-        }
-
+    for (const SaudeDoWorker& worker : gerenciador.coletarHeartbeats()) {
+        const EstadoWorker novoEstado = proximoEstado(worker);
         if (novoEstado != worker.estado) {
-            gerenciador.mudarEstadoDoWorker(worker.id, novoEstado, motivo);
+            gerenciador.mudarEstadoDoWorker(worker.id, novoEstado,
+                                            "último heartbeat há " + segundos(worker.atraso));
         }
     }
+}
+
+EstadoWorker VerificadorDeSaude::proximoEstado(const SaudeDoWorker& worker) {
+    if (worker.estado == EstadoWorker::ONLINE || worker.estado == EstadoWorker::DEGRADED) {
+        if (worker.atraso > config.timeoutOffline) return EstadoWorker::OFFLINE;
+        if (worker.atraso > config.limiteDegradado) return EstadoWorker::DEGRADED;
+        return EstadoWorker::ONLINE;
+    }
+
+    if (worker.atraso > std::min(config.limiteDegradado, config.timeoutOffline)) return EstadoWorker::OFFLINE;
+
+    if (worker.estado == EstadoWorker::OFFLINE) {
+        heartbeatsSeguidos[worker.id] = 1;
+        return EstadoWorker::RECOVERING;
+    }
+    const int seguidos = ++heartbeatsSeguidos[worker.id];
+    return seguidos >= config.heartbeatsParaRecuperar ? EstadoWorker::ONLINE : EstadoWorker::RECOVERING;
 }

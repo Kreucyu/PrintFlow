@@ -3,27 +3,29 @@
 ## Como executar
 
 ```sh
-build/printflow --testes        # os 25 cenários; código de saída = número de cenários que falharam
+build/printflow --testes        # os 24 cenários; código de saída = número de cenários que falharam
 build/printflow --cenario 7     # só um cenário
 ```
 No modo interativo: `cenarios` (lista), `cenario 7`, `testes`.
 
 Cada cenário:
-* cria **objetos novos** (um `PrintFlow` ou só as peças necessárias) e não interfere no sistema do modo
+* cria **objetos novos** (um `PrintFlow` ou só um `Spooler`) e não interfere no sistema do modo
   interativo;
+* tem um prazo de **60 s**. Se passar disso, o programa escreve `RESULTADO: FALHOU (o cenário travou)` e
+  termina na hora com código 1: um deadlock vira uma falha visível, e não um programa parado;
 * usa relógio rápido (1 s simulado = 2 a 50 ms reais) e heartbeat curto;
 * explica cada passo (`▸`) e termina com verificações `✔`/`✘`, que mostram os valores medidos quando isso
   ajuda a entender o resultado. Os primeiros cenários também imprimem os eventos ao vivo;
 * usa sempre as mesmas entradas, com semente fixa nos sorteios.
 
-A suíte inteira levou cerca de 12 s na última validação (GCC 16.2, Windows 10).
+A suíte inteira levou cerca de 11 s na última validação (GCC 16.2, Windows 10).
 
 ### CTest (build com CMake)
 
 ```sh
 ctest --test-dir build --output-on-failure                          # todos os testes
 ctest --test-dir build -R cenario_18 --output-on-failure            # só um
-ctest --test-dir build -R "cenario_(14|17|18|19|20)" --repeat until-fail:100   # 100 vezes cada
+ctest --test-dir build -R "cenario_(14|17|18|19|20|21)" --repeat until-fail:100   # 100 vezes cada
 ```
 Cada cenário roda em um **processo separado**, com tempo máximo e um por vez (alguns medem tempo). Se um
 travar, o CTest o encerra e continua. Os testes `cli_*` conferem as mensagens para opções inválidas, e
@@ -74,15 +76,14 @@ erros nos testes repetidos, não dá para garantir que não existam condições 
 | 14 | Encerramento | threads bloqueadas de 6 jeitos diferentes; chama `encerrar()` | termina em < 3 s; processos liberados; nada perdido; trabalho em impressão volta com progresso | encerramento seguro |
 | 15 | Checkpoint (determinístico) | simulação sem threads, cenários A e B | 25,0/35,8/54 e 6,8/23,8/62 **exatos**; J1→A, J2→B, J3→B, J4→A, J5→A | FIFO, fórmulas |
 | 16 | Checkpoint (threads reais) | o sistema completo, relógio 1 s = 50 ms | mesmos números com tolerância (±1 s médias, ±2 s total); mesma atribuição | implementação segue as regras |
-| 17 | Encerramento com spool cheio | capacidade 2 e 8 produtores: passo a passo, com espera de verdade e no sistema completo | valor real de `vagas` em cada passo (8, 7, ... 0), 8 sinais, 8 baixas, motivo das rejeições e `vagas = capacidade − ocupação` no fim | semáforo, corte |
-| 18 | Janelas críticas | força o corte em 4 momentos: antes do registro, entre reservar e inserir, junto com o fim da espera e com o sinal "emprestado" a outra chamada (envio e reenvio da DLQ) | nada entra depois do corte; nenhuma permissão sobra; DLQ intacta; motivo certo | atomicidade, interleavings |
-| 19 | Encerramento sob carga | 20 rodadas com envios, falhas, reparos, reenvios e dois `encerrar()` ao mesmo tempo | trabalhos, ids, páginas, vagas e threads consistentes em todas as rodadas | invariantes |
-| 20 | Ciclo de vida das threads | remoção graciosa, imediata e de worker durante o encerramento; `encerrar()` simultâneo; worker que cai durante uma remoção graciosa | nenhuma thread viva no retorno; ordem dos eventos; progresso preservado | join, variável de condição |
-| 21 | Falhas e remoções concorrentes | falha seguida de remoção, remoção x conclusão, três ações na mesma impressora, `timeoutOffline` < `limiteDegradado` | nenhuma falha se perde; cada trabalho conclui uma vez; worker sem heartbeat não volta sozinho | disputa entre threads |
-| 22 | DLQ concorrente | 8 reenvios do mesmo trabalho; spool cheio; 6 reenvios para 3 vagas | só um reenvio por trabalho; recusas preservam a DLQ e devolvem as vagas | exclusão mútua |
-| 23 | Validação das entradas | limites de cada campo, abaixo, acima, NaN, infinito, estouro, frações, textos e durações enormes | o que é inválido é recusado com campo, valor e regra; os limites são aceitos | robustez |
-| 24 | Log e Prometheus | pasta inexistente, destino em uso ou impossível de substituir, 8 threads exportando, encerramento durante a exportação, falhas periódicas | o arquivo anterior é preservado; sem temporários esquecidos; erros visíveis sem inundar o log | substituição segura |
-| 25 | Desempates | trabalhos com o mesmo número de páginas e impressoras com a mesma velocidade | FIFO e SJF na ordem certa; a impressora de menor id vence o empate | escalonamento |
+| 17 | Encerramento com spool cheio | A: capacidade 3, 8 produtores e nenhuma impressora. B: 100 vezes, 8 threads enviando sem parar enquanto o `Spooler` encerra | A: os 5 bloqueados desistem em < 3 s com o motivo certo, os 3 aceitos ficam na fila e depois nada é aceito. B: a fila não cresce depois de `encerrar()` | semáforo, corte |
+| 18 | Encerramento sob carga | 20 rodadas com envios, conclusões, falhas, reparos e reenvios da DLQ, encerrando em momentos diferentes | trabalhos, ids, páginas, ocupação e processos consistentes em todas as rodadas | invariantes |
+| 19 | Ciclo de vida das threads | `encerrar()` durante uma remoção graciosa; 4 `encerrar()` ao mesmo tempo; worker que cai durante uma remoção graciosa | o encerramento interrompe a remoção e só termina depois que o trabalho volta à fila; todas as chamadas esperam o fim; progresso preservado | join, variável de condição |
+| 20 | Falhas e remoções concorrentes | falha seguida de remoção, remoção x conclusão, quatro threads na mesma impressora, `timeoutOffline` < `limiteDegradado` | nenhuma falha se perde; cada trabalho conclui uma vez; cada impressora é removida uma vez; worker sem heartbeat não volta sozinho | disputa entre threads |
+| 21 | Vagas e reenvios da DLQ | 8 reenvios do mesmo trabalho; spool cheio; 6 reenvios para 3 vagas; trabalho interrompido; reenvio depois do encerramento | só um reenvio por trabalho; recusas preservam a DLQ; enchendo o spool até recusar, sobram exatamente as vagas esperadas | exclusão mútua, semáforo |
+| 22 | Validação das entradas | limites de cada campo, abaixo, acima, NaN, infinito, estouro, frações, textos e durações enormes | o que é inválido é recusado; os limites são aceitos; o sistema não é criado com configuração inválida | robustez |
+| 23 | Log e Prometheus | pasta inexistente, destino impossível de substituir, 8 threads exportando para o mesmo arquivo, falhas periódicas, encerramento | `iniciar()` falha com o motivo; nada é destruído; sem temporários esquecidos; só a primeira falha seguida vira evento; a última exportação acontece depois do encerramento | substituição segura |
+| 24 | Ordem da fila e desempates | trabalhos com o mesmo número de páginas, um trabalho interrompido, impressoras com a mesma velocidade | FIFO e SJF na ordem certa; o interrompido volta à frente dos mais novos; a impressora de menor id vence o empate | escalonamento |
 
 ## Detalhes que valem explicar
 
@@ -99,19 +100,16 @@ erros nos testes repetidos, não dá para garantir que não existam condições 
 * **O que o cenário 14 está provando?** Que existe um caminho de "acordar" para cada tipo de espera: semáforo
   `vagas` (processo), `cv` do processo, `cv` da impressora, semáforo `trabalhosProntos` e `cvImpressoraLivre`
   (escalonador), `cv` do verificador.
-* **Como os cenários 17, 18 e 22 controlam a ordem das threads?** Com **portões**: o `Spooler` avisa quando uma
-  thread chega a um ponto crítico, e o teste pode pará-la ali até liberá-la. Assim, a mesma disputa acontece
-  em toda execução, sem depender de sorte ou de `sleep`. Com as outras threads paradas, o teste mede o
-  semáforo de verdade: pega todas as permissões, conta e devolve.
-* **Os portões podem afetar o uso normal?** Não. O gancho é de cada `Spooler`, começa vazio e só o código de
-  teste em `Cenarios.cpp` pode ligá-lo. Nenhuma opção ou variável global faz isso. Toda pausa tem prazo. O
-  custo no uso normal é verificar, em cada ponto, se o gancho está vazio.
-* **Repetição não é determinismo.** O cenário 19 e as partes A a C do 21 repetem disputas sem controlar a
-  ordem. As partes do 20 que seguram uma thread usam o ouvinte de eventos. Na disputa entre confirmar uma
-  página e interromper, a garantia vem da análise da trava da impressora (doc 06).
-* **E se uma thread travar num teste?** Nos cenários 17 a 22 e 24, as operações que poderiam travar rodam em
-  `Tarefa`s com prazo de 10 s. Se o prazo acabar, o cenário falha e deixa os objetos dela vivos, para não
-  usar memória liberada.
+* **Os cenários controlam a ordem das threads?** Não. O núcleo não tem nenhum código que exista só para os
+  testes. Os cenários de robustez repetem as disputas muitas vezes (100 encerramentos no 17, 20 rodadas no
+  18, 30 e 40 no 20) e conferem o resultado pelo lado de fora: contagens, ids, páginas e as vagas que
+  sobraram, medidas enchendo o spool até ele recusar (cenário 21).
+* **Repetição não é prova.** Uma disputa que deu certo 100 vezes pode dar errado na 101ª. A garantia vem da
+  análise das travas e dos semáforos (doc 05); os testes mostram que a implementação se comporta como a
+  análise diz nos casos que eles exercitam.
+* **Como o cenário 19 prova que o encerramento espera uma remoção graciosa?** O ouvinte de eventos atrasa
+  em 300 ms a devolução do trabalho interrompido. Se `encerrar()` não esperasse essa impressora, o evento
+  "encerrado" sairia com "0 preservado(s) na fila"; o cenário exige "1 preservado(s) na fila".
 
 ## Testes da interface gráfica
 
@@ -125,29 +123,35 @@ erros nos testes repetidos, não dá para garantir que não existam condições 
 * **Janela (36):** tabelas e cartões iguais ao núcleo, indicador "Executando...", falha/recuperação de
   worker, filtros de eventos, DLQ e reenvio, página Testes rodando o cenário 15, fechamento seguro.
 
-Na página **Testes** da GUI dá para rodar estes mesmos 25 cenários e ver a saída ao vivo. Eles rodam em
+Na página **Testes** da GUI dá para rodar estes mesmos 24 cenários e ver a saída ao vivo. Eles rodam em
 outro processo (`printflow.exe`) e não interferem na simulação da janela.
 
-## Última validação executada (30/11/2026)
+## Última validação executada (01/12/2026)
 
 Windows 10, MSYS2 UCRT64, GCC 16.2.0, CMake 4.5.1, Ninja 1.13.2 e Qt 6.12.1:
 
-| Teste | Antes das correções (`cd709b0`) | Depois |
-|---|---|---|
-| Compilação do zero (`-Wall -Wextra -pedantic`) | sem warnings | sem warnings |
-| `--testes`, duas execuções seguidas | 16/16 e 16/16 | 25/25 e 25/25 |
-| CTest (25 cenários, catálogo e 14 opções inválidas da CLI) | não existia | 40/40 |
-| Autoteste da GUI | 66/66 | 84/84 (92/92 com capturas) |
-| 100 repetições do cenário 14 | 100/100 | 100/100 |
-| 100 repetições de cada cenário de 17 a 25 | não existiam | 900/900 |
-| UBSan em modo *trap* + `_GLIBCXX_ASSERTIONS` | não executado | 25/25 em duas execuções e 25/25 com `float-cast-overflow` |
-| `compilar.bat` (g++ do MSYS2) | não executado | sem warnings, 25/25 |
-| ASan e TSan | **não executados** | **não executados** (o GCC do MSYS2 não tem as bibliotecas) |
+| Teste | Resultado |
+|---|---|
+| Compilação do zero com a GUI (`-Wall -Wextra -pedantic`) | sem warnings |
+| Cada cenário em um processo separado | 24/24 |
+| `--testes`, duas execuções seguidas | 24/24 e 24/24 |
+| CTest (24 cenários, catálogo e 14 testes da CLI) | 39/39 |
+| 100 repetições de cada cenário 14, 17, 18, 19, 20 e 21 | 600/600 |
+| Autoteste da GUI | 84/84 (92/92 com capturas) |
+| UBSan em modo *trap* + `_GLIBCXX_ASSERTIONS` + `float-cast-overflow` | 24/24 em duas execuções |
+| `compilar.bat` numa cópia do projeto (g++ do MSYS2, `-static`) | sem warnings, 24/24 |
+| Códigos de saída e opções inválidas da CLI | 15/15 |
+| Formato do Prometheus | as mesmas 57 linhas HELP/TYPE e as mesmas séries da versão anterior |
+| ASan e TSan | **não executados** (o GCC do MSYS2 não tem as bibliotecas) |
 
-**Os testes novos detectam os defeitos?** Em uma cópia do projeto, 20 defeitos foram colocados no código, um
-por vez, como inserir um trabalho depois do corte, devolver a permissão baixada ou não esperar uma remoção. O
-cenário correspondente falhou nos **20** casos. Isso mostra que eles detectam **esses** defeitos, não
-qualquer erro possível.
+**Os testes detectam os defeitos?** Em uma cópia do projeto, 31 defeitos foram colocados no código, um por
+vez: inserir um trabalho depois do corte, liberar uma vaga a mais, devolver um trabalho para o fim da fila,
+não esperar uma impressora que está saindo, confirmar página sem comunicação, esquecer a última exportação,
+entre outros. Os cenários detectaram **30**. O que sobrou (não devolver a vaga de um envio recusado no
+encerramento) só muda o valor interno do semáforo; ele foi detectado por um programa de teste separado,
+fora do repositório, que lê esse valor diretamente e conferiu `vagas = capacidade − ocupação` em 3.000
+rodadas de envios, conclusões, falhas, reenvios e encerramentos simultâneos. Isso mostra que os testes
+detectam **esses** defeitos, não qualquer erro possível.
 
 Linux, MSVC e WinLibs não foram testados nessa validação.
 

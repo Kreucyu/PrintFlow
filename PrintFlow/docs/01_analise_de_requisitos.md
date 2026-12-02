@@ -29,7 +29,7 @@ Hierarquia usada em todas as decisões:
 | 12 | Log de eventos e visão da fila/impressoras a qualquer momento | `Monitoramento` + comandos `painel`, `fila`, `eventos` |
 | 13 | Impressora adicionada entra livre e já pega o próximo job | `notify` em `cvImpressoraLivre` ao adicionar |
 | 14 | Impressora removida ocupada: job volta com as páginas que faltam | `Impressora::solicitarEncerramento` + `Spooler::devolverTrabalho` |
-| 15 | Sem impressoras: jobs esperam na fila | o Escalonador dorme em `aguardarImpressoraLivre` |
+| 15 | Sem impressoras: jobs esperam na fila | o Escalonador dorme em `aguardarImpressorasLivres` |
 | 16 | Exemplo de validação (25,0 / 35,8 / 54 e 6,8 / 23,8 / 62) | cenários 15 (exato) e 16 (com threads) |
 
 **Fica de fora pelo checkpoint:** impressão real, interface gráfica, prioridades e gravação da fila em disco.
@@ -148,12 +148,13 @@ O PrintFlow respeita isso. Os arquivos de log/Prometheus são só saída de obse
 
 ## 7. Avaliação honesta da complexidade
 
-* **Tamanho:** cerca de 4.700 linhas, mas boa parte é comentário. O **núcleo** que vocês precisam dominar
-  (`modelos/`, `nucleo/`, `Monitoramento`) tem cerca de 2.200 linhas com comentários. `interface/` e `testes/`
-  (cerca de 1.800 linhas) são código de apoio: basta saber o que fazem, não decorar cada linha.
+* **Tamanho:** o código não tem comentários; as explicações estão nestes documentos. Sem a GUI, são cerca
+  de 4.400 linhas (sem contar linhas em branco). O **núcleo** que vocês precisam dominar (`modelos/`,
+  `nucleo/`, `monitoramento/`) tem cerca de 2.000. `interface/` e `testes/` (cerca de 2.200 linhas) são
+  código de apoio: basta saber o que fazem, não decorar cada linha.
 * **Partes fáceis (Dia 1, manhã):** `TrabalhoImpressao`, `Relogio`, `Configuracao`, `Relatorio`, `Escalonador::escolher*`.
 * **Partes centrais (Dia 1, tarde):** `Spooler` (semáforos), `Impressora::executar` (thread + interrupção),
-  `Escalonador::despacharUmTrabalho`.
+  `Escalonador::executar`.
 * **Partes delicadas (Dia 2):** `GerenciadorImpressoras` (ciclo de vida das threads e ordem das travas),
   `VerificadorDeSaude`, encerramento.
 * **Onde costuma haver dúvida:** por que o `join` é feito fora da trava, o "aviso perdido" (lost wakeup),

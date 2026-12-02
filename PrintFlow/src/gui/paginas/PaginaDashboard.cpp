@@ -24,7 +24,6 @@ PaginaDashboard::PaginaDashboard(PonteNucleo& p, QWidget* pai) : Pagina(p, pai) 
     layout->setContentsMargins(20, 18, 20, 20);
     layout->setSpacing(14);
 
-    // ----- Faixa de saúde --------------------------------------------------------
     auto* faixa = new QFrame(conteudo);
     faixa->setObjectName("Painel");
     pontoDaSaude = new QLabel("●", faixa);
@@ -48,7 +47,6 @@ PaginaDashboard::PaginaDashboard(PonteNucleo& p, QWidget* pai) : Pagina(p, pai) 
     layoutFaixa->addLayout(textosSaude, 1);
     layout->addWidget(faixa);
 
-    // ----- Cartões ---------------------------------------------------------------------
     const char* titulos[TOTAL_DE_CARTOES] = {"Recebidos", "Concluídos", "Rejeitados", "Na DLQ", "Páginas impressas",
                                              "Espera média", "Retorno médio", "Throughput", "Utilização média",
                                              "Ocupação do spool"};
@@ -57,7 +55,6 @@ PaginaDashboard::PaginaDashboard(PonteNucleo& p, QWidget* pai) : Pagina(p, pai) 
     gradeDeCartoes->setSpacing(12);
     layout->addLayout(gradeDeCartoes);
 
-    // ----- Gráficos ---------------------------------------------------------------------
     graficoConcluidos = new GraficoLinha("Trabalhos concluídos ao longo do tempo", QString(), conteudo);
     graficoThroughput = new GraficoLinha("Throughput (trabalhos por minuto simulado)", QString(), conteudo);
     graficoFila = new GraficoLinha("Tamanho da fila e trabalhos pendentes", QString(), conteudo);
@@ -91,7 +88,6 @@ void PaginaDashboard::resizeEvent(QResizeEvent* evento) {
     reorganizar();
 }
 
-// Reorganiza as grades conforme a largura (interface responsiva).
 void PaginaDashboard::reorganizar() {
     const int largura = width();
     const int colunasCartoes = largura >= 1180 ? 5 : largura >= 760 ? 3 : 2;
@@ -112,16 +108,15 @@ void PaginaDashboard::reorganizar() {
         for (QWidget* grafico : graficos) gradeDeGraficos->removeWidget(grafico);
         gradeDeGraficos->removeWidget(graficoUtilizacao);
         for (int i = 0; i < 4; i++) gradeDeGraficos->addWidget(graficos[i], i / colunasGraficos, i % colunasGraficos);
-        const int linhaDasBarras = (4 + colunasGraficos - 1) / colunasGraficos;  // logo abaixo dos 4 gráficos
+        const int linhaDasBarras = (4 + colunasGraficos - 1) / colunasGraficos;
         gradeDeGraficos->addWidget(graficoUtilizacao, linhaDasBarras, 0, 1, colunasGraficos);
         for (int c = 0; c < 2; c++) gradeDeGraficos->setColumnStretch(c, c < colunasGraficos ? 1 : 0);
     }
 }
 
-void PaginaDashboard::atualizar(const PacoteDeEstado& pacote, const Historico& historico) {
+void PaginaDashboard::atualizar(const PacoteDeEstado& pacote) {
     const Metricas& m = pacote.metricas;
 
-    // ----- Saúde -------------------------------------------------------------------------
     QColor corSaude = tema::corDaSaude(m.saude);
     pontoDaSaude->setStyleSheet(QString("font-size: 30pt; color: %1;").arg(corSaude.name()));
     QString motivo;
@@ -147,7 +142,6 @@ void PaginaDashboard::atualizar(const PacoteDeEstado& pacote, const Historico& h
             .arg(m.workersOnline).arg(m.workersIndisponiveis).arg(m.impressorasLivres).arg(m.impressorasOcupadas)
             .arg(m.impressorasComFalha).arg(m.pendentes).arg(m.tamanhoDaFila).arg(motivo));
 
-    // ----- Cartões (valores reais do núcleo) ----------------------------------------------
     auto inteiro = [](long long valor) { return QString::number(valor); };
     cartoes[RECEBIDOS]->definir(inteiro(m.recebidos), "aceitos pelo spool", tema::AZUL);
     double porcentagemConcluida = m.recebidos > 0 ? static_cast<double>(m.concluidos) / static_cast<double>(m.recebidos) : 0.0;
@@ -170,13 +164,12 @@ void PaginaDashboard::atualizar(const PacoteDeEstado& pacote, const Historico& h
     cartoes[OCUPACAO]->definir(QString("%1 / %2").arg(m.pendentes).arg(m.capacidade),
                                QString("%1 · pico da fila: %2").arg(qporcento(ocupacao)).arg(m.picoDaFila), corOcupacao);
 
-    // ----- Gráficos de linha (amostras do histórico) -----------------------------------------
     SerieDoGrafico concluidos{"concluídos", tema::VERDE, {}, true};
     SerieDoGrafico media{"média do núcleo", tema::AZUL, {}, false};
     SerieDoGrafico recente{"últimos 10 s", tema::LARANJA, {}, false};
     SerieDoGrafico fila{"na fila", tema::AMARELO, {}, true};
     SerieDoGrafico pendentes{"pendentes (fila + imprimindo)", tema::ROXO, {}, false};
-    for (const Amostra& a : historico.amostras()) {
+    for (const Amostra& a : historico->amostras()) {
         concluidos.pontos.emplace_back(a.tempo, a.concluidos);
         media.pontos.emplace_back(a.tempo, a.throughputMedio);
         recente.pontos.emplace_back(a.tempo, a.taxaRecente);
@@ -187,7 +180,6 @@ void PaginaDashboard::atualizar(const PacoteDeEstado& pacote, const Historico& h
     graficoThroughput->definirSeries({media, recente});
     graficoFila->definirSeries({fila, pendentes});
 
-    // ----- Estados dos trabalhos (contagens da foto) ---------------------------------------------
     const FotoSpooler& spool = pacote.foto.spooler;
     graficoEstados->definirFatias({
         {"PRONTO", static_cast<double>(spool.fila.size()), tema::corDoTrabalho(EstadoTrabalho::PRONTO)},
@@ -196,7 +188,6 @@ void PaginaDashboard::atualizar(const PacoteDeEstado& pacote, const Historico& h
         {"FALHOU (DLQ)", static_cast<double>(spool.dlq.size()), tema::corDoTrabalho(EstadoTrabalho::FALHOU)},
     });
 
-    // ----- Utilização por impressora -------------------------------------------------------------
     std::vector<BarraDoGrafico> barras;
     for (const FotoWorker& worker : pacote.foto.workers) {
         for (const FotoImpressora& impressora : worker.impressoras) {

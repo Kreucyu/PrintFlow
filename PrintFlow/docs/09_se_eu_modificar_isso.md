@@ -8,7 +8,7 @@ e depois desfaça.
 
 ### 1. Remover o mutex da fila (`mutexFila` no `Spooler`)
 
-* **O que muda:** `fila.push_back` (processos) e `fila.erase` (escalonador) passam a rodar ao mesmo tempo.
+* **O que muda:** a inserção na fila (processos, `inserirNaFila`) e a retirada (escalonador, `fila.erase`) passam a rodar ao mesmo tempo.
 * **O que deixa de funcionar:** a garantia de ids únicos (`proximoId++` não é atômico) e a integridade do
   `std::deque`.
 * **Erro possível:** condição de corrida. Dois trabalhos com o mesmo id, trabalho "sumindo", contador de
@@ -23,8 +23,8 @@ e depois desfaça.
 **2a. Sem `trabalhosProntos`** (o escalonador não faz mais o DOWN):
 * **O que muda:** o escalonador não tem onde dormir quando a fila está vazia.
 * **Erro possível:** para "esperar trabalho" seria preciso um laço `while (fila.empty()) {}`: **busy
-  waiting** (100% de um núcleo de CPU) ou chamadas com a fila vazia (`retirarProximoTrabalho` devolveria
-  vazio sem parar).
+  waiting** (100% de um núcleo de CPU). Sem o semáforo, `retirarProximoTrabalho` também poderia ser chamado
+  com a fila vazia, e ele conta com o DOWN para nunca encontrar a fila vazia (comportamento indefinido).
 * **Como perceber:** gerenciador de tarefas com CPU alta parada; ou o escalonador "girando" sem fazer nada.
 * **Correção:** voltar o semáforo, ou usar uma variável de condição com o predicado `!fila.empty()`.
 
@@ -61,7 +61,7 @@ e depois desfaça.
 
 ### 5. Remover a condição de espera da impressora
 
-**5a. Tirar o predicado** de `cv.wait(trava, [this]{ return trabalhoAtual.has_value() || deveEncerrar; })`:
+**5a. Tirar o predicado** de `cv.wait(trava, [this] { return trabalhoAtual.has_value() || estado == EstadoImpressora::ENCERRANDO; })`:
 * **Erro possível:** despertar espúrio. A thread acorda sem trabalho e acessa `trabalhoAtual->...` vazio
   (comportamento indefinido, provável queda do programa). Ou o aviso perdido: o `notify` veio antes do
   `wait` e a impressora dorme para sempre com trabalho atribuído.
@@ -73,7 +73,7 @@ e depois desfaça.
 
 ### 6. Não devolver o trabalho interrompido à fila
 
-* **Onde:** em `Impressora::executar`, trocar `spooler.devolverTrabalho(...)` por nada.
+* **Onde:** em `Impressora::entregarTrabalho`, trocar `spooler.devolverTrabalho(...)` por nada.
 * **O que deixa de funcionar:** a regra principal do checkpoint ("sem perder nenhum job").
 * **Erro possível:** o trabalho some, a vaga dele no spool **nunca** é liberada (a ocupação fica errada para
   sempre) e o processo que pediu nunca recebe a impressão.
@@ -146,7 +146,7 @@ e depois desfaça.
 ## Extras que costumam aparecer em perguntas
 
 ### 13. Fazer o `join` dentro da trava do registro
-Em `removerImpressora`, mover `removida->aguardarTermino()` para dentro do bloco com `lock_guard`.
+Em `removerImpressora`, fazer o join (`esperarSaida`) dentro do bloco com `lock_guard`.
 * **Risco de deadlock:** se a impressora tiver acabado de terminar um trabalho e estiver chamando
   `avisarQueImpressoraFicouLivre`, ela precisa do `mutexRegistro`, que o gerenciador segura enquanto espera
   por ela. A janela é pequena, então é um bug **raro e difícil de reproduzir** (o pior tipo).
@@ -156,7 +156,7 @@ Em `removerImpressora`, mover `removida->aguardarTermino()` para dentro do bloco
 * **Regra:** nunca espere uma thread (join) segurando uma trava que ela possa precisar.
 
 ### 13b. Avisar o registro segurando o mutex da impressora
-Em `Impressora::executar`, mover `if (ficouLivre) avisarQueFicouLivre();` para antes de `trava.unlock();`.
+Em `Impressora::entregarTrabalho`, mover `avisarQueFicouLivre();` para antes de `trava.unlock();`.
 É uma **inversão da ordem das travas**: a impressora segura o próprio mutex e pede o `mutexRegistro`, e o
 escalonador segura o `mutexRegistro` e pede o mutex da impressora (em `estaDisponivel`). É uma espera
 circular, e o deadlock aparece com facilidade no cenário 13. É o exercício 7 do doc 12.

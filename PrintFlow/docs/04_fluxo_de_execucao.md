@@ -12,7 +12,7 @@ Exemplo: `imprimir relatorio.pdf 10` com uma impressora A de 2 pág/s livre.
  (3) enviarTrabalho ──────> DOWN(vagas)
                             (4) trava mutexFila,
                                 cria J1 (id, chegada)
-                            (5) push_back na fila
+                            (5) inserirNaFila (no fim)
                                 solta mutexFila
                                 evento TRABALHO_RECEBIDO
                             (6) UP(trabalhosProntos) ──> acorda!
@@ -41,15 +41,16 @@ Exemplo: `imprimir relatorio.pdf 10` com uma impressora A de 2 pág/s livre.
    intervalo (`cv.wait_for`, interrompível) e chama `spooler.enviarTrabalho(...)`.
 3. **O trabalho chega ao Spooler.** `Spooler::enviarTrabalho`, PASSO 1: **DOWN(`vagas`)**. Se houver vaga,
    segue na hora; se o spool estiver cheio, aplica o backpressure (doc 06).
-4. **O Spooler registra o trabalho.** PASSO 2, dentro de `lock_guard(mutexFila)`: gera o `id`, marca
-   `chegada = relogio.agora()`, estado `PRONTO`.
-5. **O trabalho entra na fila.** `fila.push_back(novo)` (FIFO: entra no fim). Atualiza `ocupacao` e picos.
-   Solta o mutex e registra `TRABALHO_RECEBIDO`.
+4. **O Spooler registra o trabalho.** PASSO 2, com `mutexFila` travado: confere que o sistema não está
+   encerrando, gera o `id` e marca `chegada = relogio.agora()`.
+5. **O trabalho entra na fila.** `inserirNaFila(novo)`: estado `PRONTO`, posição pela ordem de chegada (um
+   trabalho novo tem o maior id, então entra no fim). Atualiza `ocupacao` e picos. Solta o mutex e registra
+   `TRABALHO_RECEBIDO`.
 6. **O semáforo sinaliza.** PASSO 3: **UP(`trabalhosProntos`)**. O escalonador, que estava dormindo em
    `aguardarTrabalhoPronto()` (DOWN), acorda. O processo **não espera** a impressão e segue rodando.
-7. **O escalonador identifica o próximo trabalho.** `Escalonador::despacharUmTrabalho`:
-   `gerenciador.aguardarImpressoraLivre()` (dorme em `cvImpressoraLivre` se não houver impressora livre).
-   Com a trava do registro ainda fechada, lista as livres e chama `escolherImpressora` (a mais rápida).
+7. **O escalonador identifica o próximo trabalho.** No laço de `Escalonador::executar`:
+   `gerenciador.aguardarImpressorasLivres()` dorme em `cvImpressoraLivre` se não houver impressora livre e
+   volta com a trava do registro fechada e a lista das livres. O escalonador chama `escolherImpressora` (a mais rápida).
    Depois `spooler.retirarProximoTrabalho` tira o da **frente** (`escolherTrabalho` → 0 no FIFO), soma a
    espera e muda para `IMPRIMINDO`.
 8. **Uma impressora recebe o trabalho.** Registra `TRABALHO_INICIADO` e chama
@@ -73,7 +74,8 @@ Exemplo: `imprimir relatorio.pdf 10` com uma impressora A de 2 pág/s livre.
  Interface: rm-impressora 1
    └─> GerenciadorImpressoras::removerImpressora(1, imediata)
          (a) trava mutexRegistro
-             tira a impressora da lista             <- o escalonador já não a enxerga
+             tira a impressora do worker            <- o escalonador já não a enxerga
+             coloca na lista `saindo`               <- o encerramento ainda consegue alcançá-la
              solicitarEncerramento(REMOCAO)         <- estado ENCERRANDO, pedidoDeInterrupcao, notify
          (b) solta mutexRegistro
          (c) join() ........................ espera a thread da impressora terminar
@@ -88,8 +90,8 @@ Exemplo: `imprimir relatorio.pdf 10` com uma impressora A de 2 pág/s livre.
                                                        IMPRIMINDO -> PRONTO, entrouNaFilaEm = agora
                                                        volta na posição da ordem de chegada (frente)
                                                        UP(trabalhosProntos)  -> escalonador acorda
-                                                   deveEncerrar -> sai do laço -> thread termina
-         (d) join retorna; evento IMPRESSORA_REMOVIDA; o objeto é destruído com segurança
+                                                   estado ENCERRANDO -> sai do laço -> thread termina
+         (d) join retorna; sai da lista `saindo`; evento IMPRESSORA_REMOVIDA
 ```
 
 O escalonador acorda (UP), espera uma impressora livre e entrega o trabalho, **com as páginas que
@@ -120,10 +122,10 @@ termina o trabalho atual, conclui normalmente e só então sai. O `join` espera 
  Processo: enviarTrabalho
    try_acquire(vagas) falhou  -> evento FILA_CHEIA
    esperaMaximaPorVaga == 0  -> rejeita na hora              -> TRABALHO_REJEITADO, retorna "nada"
-   esperaMaximaPorVaga  > 0  -> esperarVaga(): registra o produtor e try_acquire_for(espera)
+   esperaMaximaPorVaga  > 0  -> esperarVaga(): try_acquire_until em fatias de 50 ms até o limite
                                  conseguiu -> segue o caminho normal
-                                 não conseguiu -> TRABALHO_REJEITADO
-                                 houve o corte -> TRABALHO_REJEITADO ("o sistema está sendo encerrado")
+                                 não conseguiu -> TRABALHO_REJEITADO ("nenhuma vaga abriu em X s")
+                                 viu o encerramento -> TRABALHO_REJEITADO ("o sistema está sendo encerrado")
  Quem libera vaga: concluirTrabalho e o envio para a DLQ (UP(vagas)).
 ```
 
@@ -140,19 +142,17 @@ termina o trabalho atual, conclui normalmente e só então sai. O `join` espera 
 ## 6. Encerramento (`sair`)
 
 ```
- PrintFlow::encerrar                 (outra chamada ao mesmo tempo dorme até esta terminar)
+ PrintFlow::encerrar                 (segura mutexCicloDeVida até o fim: outra chamada espera)
   1. processos: cancelar()           -> acorda quem está em cv.wait_for entre envios
   2. spooler.encerrar()              -> o CORTE, com mutexFila: nada novo entra na fila;
-                                        UP(vagas) x N acorda os N processos presos por spool cheio
-                                        (cada um pega a sua permissão e não a devolve: doc 05);
-                                        UP(trabalhosProntos) acorda o escalonador
+                                        UP(trabalhosProntos) acorda o escalonador.
+                                        Quem espera vaga percebe o corte em até 50 ms (doc 05)
      join dos processos
   3. verificador.encerrar()          -> notify + join
-  4. gerenciador.pararDespacho()     -> notify em cvImpressoraLivre; join do escalonador
-  5. gerenciador.encerrarImpressoras()-> cada impressora: solicitarEncerramento(ENCERRAMENTO)
-                                        quem imprimia devolve o trabalho à fila; join de todas;
-                                        remoções em andamento: interrompe as graciosas e
-                                        espera todas terminarem (cvRemocoes)
-  6. thread de exportação (se houver): notify + join + uma última exportação
- Resultado: nenhuma thread viva; trabalhos não concluídos continuam na fila (cenários 14 e 17 a 20).
+  4. gerenciador.encerrar()          -> cada impressora (registrada ou saindo): solicitarEncerramento(ENCERRAMENTO);
+                                        quem imprimia devolve o trabalho à fila; acorda o escalonador;
+                                        join de todas
+  5. join do escalonador             -> ele viu a lista de livres vazia (encerramento) e saiu
+  6. thread de exportação (se houver): notify + join; ela faz uma última exportação antes de sair
+ Resultado: nenhuma thread viva; trabalhos não concluídos continuam na fila (cenários 14 e 17 a 19).
 ```

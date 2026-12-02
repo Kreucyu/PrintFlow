@@ -2,8 +2,27 @@
 
 #include <chrono>
 #include <cstddef>
-#include <cstdio>
 #include <ctime>
+#include <iomanip>
+#include <sstream>
+#include <utility>
+
+namespace {
+std::string horarioDeParede() {
+    const auto agora = std::chrono::system_clock::now();
+    const std::time_t segundos = std::chrono::system_clock::to_time_t(agora);
+    const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(agora.time_since_epoch()).count() % 1000;
+    std::tm local{};
+#ifdef _WIN32
+    localtime_s(&local, &segundos);
+#else
+    localtime_r(&segundos, &local);
+#endif
+    std::ostringstream texto;
+    texto << std::put_time(&local, "%Y-%m-%d %H:%M:%S") << '.' << std::setfill('0') << std::setw(3) << ms;
+    return texto.str();
+}
+}
 
 const char* nomeDoTipo(TipoEvento tipo) {
     switch (tipo) {
@@ -41,7 +60,7 @@ CategoriaEvento categoriaDoEvento(TipoEvento tipo) {
         case TipoEvento::TRABALHO_RECEBIDO:
         case TipoEvento::TRABALHO_INICIADO:
         case TipoEvento::TRABALHO_CONCLUIDO:
-        case TipoEvento::TRABALHO_INTERROMPIDO:  // interrupção nem sempre é falha (remoção)
+        case TipoEvento::TRABALHO_INTERROMPIDO:
             return CategoriaEvento::TRABALHO;
         case TipoEvento::FILA_CHEIA:
         case TipoEvento::TRABALHO_REJEITADO:
@@ -87,34 +106,15 @@ const char* nomeDaCategoria(CategoriaEvento categoria) {
     return "?";
 }
 
-// Horário de parede formatado. Só aparece nos logs (nunca nas métricas).
-static std::string horarioDeParede() {
-    auto agora = std::chrono::system_clock::now();
-    std::time_t segundos = std::chrono::system_clock::to_time_t(agora);
-    std::tm local{};
-#ifdef _WIN32
-    localtime_s(&local, &segundos);
-#else
-    localtime_r(&segundos, &local);
-#endif
-    long long ms = std::chrono::duration_cast<std::chrono::milliseconds>(
-                       agora.time_since_epoch()).count() % 1000;
-    char texto[40];
-    std::strftime(texto, sizeof(texto), "%Y-%m-%d %H:%M:%S", &local);
-    char completo[48];
-    std::snprintf(completo, sizeof(completo), "%s.%03lld", texto, ms);
-    return completo;
-}
-
 Monitoramento::Monitoramento(const Relogio& relogio, int maximoDeEventos, bool ativo)
     : relogio(relogio),
-      maximoDeEventos(maximoDeEventos > 0 ? static_cast<size_t>(maximoDeEventos) : 1),
+      maximoDeEventos(static_cast<size_t>(maximoDeEventos)),
       ativo(ativo) {}
 
 void Monitoramento::registrar(TipoEvento tipo, const std::string& origem, const std::string& mensagem) {
-    if (!ativo) return;  // monitoramento desligado: o sistema segue funcionando
+    if (!ativo) return;
 
-    std::lock_guard<std::mutex> trava(mutex);  // ---- REGIÃO CRÍTICA ----
+    std::lock_guard<std::mutex> trava(mutex);
     Evento evento;
     evento.sequencia = proximaSequencia++;
     evento.dataHora = horarioDeParede();
@@ -123,43 +123,21 @@ void Monitoramento::registrar(TipoEvento tipo, const std::string& origem, const 
     evento.origem = origem;
     evento.mensagem = mensagem;
 
-    contagens[tipo]++;                       // métrica derivada do evento
+    contagens[tipo]++;
     eventos.push_back(evento);
     if (eventos.size() > maximoDeEventos) eventos.pop_front();
 
     if (arquivoDeLog.is_open()) {
-        char tempo[32];
-        std::snprintf(tempo, sizeof(tempo), "%.2f", evento.tempoSimulado);
-        arquivoDeLog << evento.dataHora << " | t=" << tempo << "s | "
-                     << nomeDoTipo(tipo) << " | " << origem << " | " << mensagem << '\n';
-        arquivoDeLog.flush();
-        if (!arquivoDeLog) {
-            // Não dá para registrar um evento aqui (seria recursão). Contamos a
-            // falha e limpamos o erro para tentar de novo no próximo evento.
-            falhasDoLog++;
-            arquivoDeLog.clear();
-        }
+        arquivoDeLog << evento.dataHora << " | t=" << std::fixed << std::setprecision(2)
+                     << evento.tempoSimulado << "s | " << nomeDoTipo(tipo) << " | " << origem
+                     << " | " << mensagem << std::endl;
     }
-    if (ouvinte) ouvinte(evento);  // Observer: avisa a interface (log ao vivo)
-}
-
-void Monitoramento::contarPaginaImpressa() {
-    if (ativo) paginasImpressas++;  // operação atômica: dispensa mutex
-}
-
-long long Monitoramento::contagem(TipoEvento tipo) const {
-    std::lock_guard<std::mutex> trava(mutex);
-    auto encontrado = contagens.find(tipo);
-    return encontrado == contagens.end() ? 0 : encontrado->second;
+    if (ouvinte) ouvinte(evento);
 }
 
 std::map<TipoEvento, long long> Monitoramento::todasAsContagens() const {
     std::lock_guard<std::mutex> trava(mutex);
     return contagens;
-}
-
-long long Monitoramento::totalDePaginasImpressas() const {
-    return paginasImpressas.load();
 }
 
 std::vector<Evento> Monitoramento::eventosRecentes(size_t quantidade) const {
@@ -177,25 +155,10 @@ std::vector<Evento> Monitoramento::eventosDesde(long long sequencia) const {
     return novos;
 }
 
-void Monitoramento::definirAtivo(bool novoValor) {
-    ativo = novoValor;
-}
-
-bool Monitoramento::estaAtivo() const {
-    return ativo.load();
-}
-
 bool Monitoramento::abrirArquivoDeLog(const std::string& caminho) {
     std::lock_guard<std::mutex> trava(mutex);
-    if (arquivoDeLog.is_open()) arquivoDeLog.close();  // abrir de novo sem fechar deixaria o stream com erro
-    arquivoDeLog.clear();
     arquivoDeLog.open(caminho, std::ios::app);
     return arquivoDeLog.is_open();
-}
-
-long long Monitoramento::falhasDeGravacaoNoLog() const {
-    std::lock_guard<std::mutex> trava(mutex);
-    return falhasDoLog;
 }
 
 void Monitoramento::definirOuvinte(std::function<void(const Evento&)> novoOuvinte) {

@@ -18,10 +18,7 @@
 #include "nucleo/Validacao.hpp"
 
 namespace dialogos {
-
 namespace {
-
-// Esqueleto comum: título, formulário e botões OK/Cancelar.
 struct Esqueleto {
     QDialog dialogo;
     QFormLayout* formulario;
@@ -80,8 +77,7 @@ QSpinBox* campoInteiro(int minimo, int maximo, int valor) {
     campo->setValue(valor);
     return campo;
 }
-
-}  // namespace
+}
 
 bool novaImpressora(QWidget* pai, const PacoteDeEstado& pacote, DadosDaImpressora& dados) {
     Esqueleto e(pai, "Adicionar impressora",
@@ -133,9 +129,9 @@ QString lerPedidos(const QString& texto, std::vector<PedidoDeImpressao>& pedidos
         PedidoDeImpressao pedido;
         const bool formatoCerto =
             (partes.size() == 2 || partes.size() == 3) &&
-            lerInteiroEstrito(partes[1].toStdString(), pedido.paginas) &&
+            lerNumero(partes[1].toStdString(), pedido.paginas) &&
             (partes.size() == 2 ||
-             lerRealEstrito(QString(partes[2]).replace(',', '.').toStdString(), pedido.intervaloAntes));
+             lerNumero(QString(partes[2]).replace(',', '.').toStdString(), pedido.intervaloAntes));
         if (!formatoCerto) return "Linha inválida: \"" + linha + "\". Use: arquivo páginas [intervalo]";
         pedido.arquivo = partes[0].toStdString();
         const std::string invalido = validarPedido(pedido);
@@ -245,5 +241,4 @@ bool confirmar(QWidget* pai, const QString& titulo, const QString& texto, const 
     QObject::connect(e.botoes, &QDialogButtonBox::accepted, &e.dialogo, &QDialog::accept);
     return e.dialogo.exec() == QDialog::Accepted;
 }
-
-}  // namespace dialogos
+}

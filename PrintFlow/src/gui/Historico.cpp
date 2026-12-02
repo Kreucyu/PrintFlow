@@ -1,11 +1,13 @@
 #include "gui/Historico.hpp"
 
+#include "nucleo/Formatacao.hpp"
+
 namespace {
-const double JANELA_DA_TAXA = 10.0;  // segundos simulados
+const double JANELA_DA_TAXA = 10.0;
 }
 
 void Historico::registrar(const PacoteDeEstado& pacote) {
-    if (pacote.idSimulacao != simulacao) {  // nova simulação: zera tudo
+    if (pacote.idSimulacao != simulacao) {
         simulacao = pacote.idSimulacao;
         listaDeAmostras.clear();
         listaDeEventos.clear();
@@ -14,7 +16,6 @@ void Historico::registrar(const PacoteDeEstado& pacote) {
         descartados = 0;
     }
 
-    // ----- Eventos (para as páginas de eventos e os detalhes) ----------------------
     for (const Evento& evento : pacote.eventosNovos) listaDeEventos.push_back(evento);
     while (listaDeEventos.size() > MAXIMO_DE_EVENTOS) {
         listaDeEventos.pop_front();
@@ -23,7 +24,6 @@ void Historico::registrar(const PacoteDeEstado& pacote) {
     perdidos += pacote.eventosPerdidos;
     descartados += pacote.eventosDescartados;
 
-    // ----- Amostras: só enquanto a simulação roda (depois o tempo "para") ----------
     if (pacote.simulacaoEncerrada) return;
     const double agora = pacote.foto.agora;
     if (!listaDeAmostras.empty() && agora <= listaDeAmostras.back().tempo) return;
@@ -37,7 +37,6 @@ void Historico::registrar(const PacoteDeEstado& pacote) {
     amostra.pendentes = m.pendentes;
     amostra.utilizacaoMedia = m.utilizacaoMedia;
 
-    // Taxa recente: compara com a amostra de ~10 s simulados atrás.
     const Amostra* referencia = nullptr;
     for (auto it = listaDeAmostras.rbegin(); it != listaDeAmostras.rend(); ++it) {
         referencia = &*it;
@@ -59,7 +58,23 @@ void Historico::registrar(const PacoteDeEstado& pacote) {
     }
 }
 
-const std::deque<std::pair<double, double>>* Historico::utilizacaoDaImpressora(int idImpressora) const {
-    auto item = utilizacoes.find(idImpressora);
-    return item == utilizacoes.end() ? nullptr : &item->second;
+std::vector<Evento> Historico::eventosRecentes(size_t quantidade,
+                                               const std::function<bool(const Evento&)>& condicao) const {
+    std::vector<Evento> recentes;
+    for (auto it = listaDeEventos.rbegin(); it != listaDeEventos.rend() && recentes.size() < quantidade; ++it) {
+        if (condicao(*it)) recentes.push_back(*it);
+    }
+    return recentes;
+}
+
+std::vector<Evento> Historico::eventosDoTrabalho(int idTrabalho) const {
+    const std::string nome = nomeDoTrabalho(idTrabalho);
+    return eventosRecentes(60, [&](const Evento& evento) {
+        return evento.origem == nome || evento.mensagem.starts_with(nome + " ");
+    });
+}
+
+std::deque<std::pair<double, double>> Historico::utilizacaoDaImpressora(int idImpressora) const {
+    const auto item = utilizacoes.find(idImpressora);
+    return item == utilizacoes.end() ? std::deque<std::pair<double, double>>() : item->second;
 }

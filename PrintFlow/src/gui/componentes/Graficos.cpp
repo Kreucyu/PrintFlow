@@ -13,8 +13,6 @@
 #include "nucleo/Formatacao.hpp"
 
 namespace {
-
-// Fundo, borda e título comuns aos três gráficos.
 void desenharMoldura(QPainter& p, const QWidget& w, const QString& titulo) {
     p.setRenderHint(QPainter::Antialiasing);
     QRectF area = QRectF(w.rect()).adjusted(0.5, 0.5, -0.5, -0.5);
@@ -42,7 +40,6 @@ void desenharMensagemCentral(QPainter& p, const QWidget& w, const QString& texto
     p.drawText(QRectF(0, 30, w.width(), w.height() - 30), Qt::AlignCenter, texto);
 }
 
-// Arredonda para cima num valor "bonito" para o topo do eixo (1, 2, 2,5, 5, 10 × 10^n).
 double tetoRedondo(double valor) {
     if (valor <= 0.0) return 1.0;
     double potencia = std::pow(10.0, std::floor(std::log10(valor)));
@@ -51,29 +48,23 @@ double tetoRedondo(double valor) {
     return bonito * potencia;
 }
 
-// Casas decimais conforme o tamanho do eixo (ex.: topo 1 -> 0,25 0,50 0,75).
 QString numero(double valor, double escala) {
     int casas = escala >= 10.0 ? 0 : escala >= 2.0 ? 1 : 2;
     return QString::fromStdString(decimal(valor, casas));
 }
+}
 
-}  // namespace
-
-// =============================================================================
-// GraficoLinha
-// =============================================================================
 GraficoLinha::GraficoLinha(const QString& t, const QString& u, QWidget* pai) : QWidget(pai), titulo(t), unidade(u) {}
 
 void GraficoLinha::definirSeries(std::vector<SerieDoGrafico> novasSeries) {
     series = std::move(novasSeries);
-    update();  // pede um redesenho (paintEvent)
+    update();
 }
 
 void GraficoLinha::paintEvent(QPaintEvent*) {
     QPainter p(this);
     desenharMoldura(p, *this, titulo);
 
-    // Legenda no canto superior direito.
     p.setFont(fontePequena(*this));
     QFontMetrics medidas(p.font());
     double x = width() - 14;
@@ -88,7 +79,6 @@ void GraficoLinha::paintEvent(QPaintEvent*) {
         x -= 12;
     }
 
-    // Faixa de valores de todas as séries.
     double xMin = std::numeric_limits<double>::max();
     double xMax = std::numeric_limits<double>::lowest();
     double yMax = 0.0;
@@ -112,7 +102,6 @@ void GraficoLinha::paintEvent(QPaintEvent*) {
                        plot.bottom() - ponto.y() / topo * plot.height());
     };
 
-    // Grade horizontal e rótulos do eixo Y.
     for (int i = 0; i <= 4; i++) {
         double y = plot.bottom() - plot.height() * i / 4.0;
         p.setPen(QPen(tema::BORDA, 1, i == 0 ? Qt::SolidLine : Qt::DotLine));
@@ -121,13 +110,12 @@ void GraficoLinha::paintEvent(QPaintEvent*) {
         p.drawText(QRectF(4, y - 9, plot.left() - 10, 18), Qt::AlignRight | Qt::AlignVCenter,
                    numero(topo * i / 4.0, topo) + unidade);
     }
-    // Rótulos do eixo X (tempo simulado).
+
     p.drawText(QRectF(plot.left(), plot.bottom() + 4, 120, 18), Qt::AlignLeft,
                "t = " + QString::fromStdString(decimal(xMin, 0)) + " s");
     p.drawText(QRectF(plot.right() - 120, plot.bottom() + 4, 120, 18), Qt::AlignRight,
                "t = " + QString::fromStdString(decimal(xMax, 0)) + " s");
 
-    // Séries.
     for (const SerieDoGrafico& serie : series) {
         if (serie.pontos.empty()) continue;
         QPainterPath caminho(mapear(serie.pontos.front()));
@@ -154,15 +142,12 @@ void GraficoLinha::paintEvent(QPaintEvent*) {
     }
 }
 
-// =============================================================================
-// GraficoBarras
-// =============================================================================
 GraficoBarras::GraficoBarras(const QString& t, QWidget* pai) : QWidget(pai), titulo(t) {}
 
 void GraficoBarras::definirBarras(std::vector<BarraDoGrafico> novasBarras) {
     bool mudouQuantidade = novasBarras.size() != barras.size();
     barras = std::move(novasBarras);
-    if (mudouQuantidade) updateGeometry();  // a altura mínima depende do número de barras
+    if (mudouQuantidade) updateGeometry();
     update();
 }
 
@@ -203,9 +188,6 @@ void GraficoBarras::paintEvent(QPaintEvent*) {
     }
 }
 
-// =============================================================================
-// GraficoRosca
-// =============================================================================
 GraficoRosca::GraficoRosca(const QString& t, QWidget* pai) : QWidget(pai), titulo(t) {}
 
 void GraficoRosca::definirFatias(std::vector<FatiaDoGrafico> novasFatias) {
@@ -228,7 +210,6 @@ void GraficoRosca::paintEvent(QPaintEvent*) {
     QRectF circulo(24 + espessura / 2, 40 + (height() - 52 - diametro) / 2 + espessura / 2, diametro - espessura,
                    diametro - espessura);
 
-    // Anel de fundo + uma fatia por estado (ângulos em 1/16 de grau, como o Qt pede).
     p.setBrush(Qt::NoBrush);
     p.setPen(QPen(tema::PAINEL_ELEVADO, espessura, Qt::SolidLine, Qt::FlatCap));
     p.drawEllipse(circulo);
@@ -241,7 +222,6 @@ void GraficoRosca::paintEvent(QPaintEvent*) {
         inicio += abertura;
     }
 
-    // Total no meio.
     QFont fonteGrande = font();
     fonteGrande.setPointSizeF(15);
     fonteGrande.setBold(true);
@@ -252,7 +232,6 @@ void GraficoRosca::paintEvent(QPaintEvent*) {
     p.setPen(tema::TEXTO_FRACO);
     p.drawText(circulo.adjusted(0, 22, 0, 22), Qt::AlignCenter, "trabalhos");
 
-    // Legenda.
     double x = circulo.right() + espessura / 2 + 26;
     double y = 50;
     for (const FatiaDoGrafico& fatia : fatias) {

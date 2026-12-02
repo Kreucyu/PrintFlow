@@ -1,8 +1,5 @@
 #pragma once
-// =============================================================================
-// CartaoMetrica — um "card" do dashboard: título, valor grande e detalhe.
-// A faixa colorida à esquerda indica o significado (verde ok, vermelho falha...).
-// =============================================================================
+
 #include <QColor>
 #include <QFrame>
 
@@ -14,7 +11,7 @@ public:
     explicit CartaoMetrica(const QString& titulo, QWidget* pai = nullptr);
 
     void definir(const QString& valor, const QString& detalhe = QString(), const QColor& corDeDestaque = QColor());
-    QString valor() const;  // usado pelo autoteste
+    QString valor() const;
 
 private:
     QFrame* faixa;

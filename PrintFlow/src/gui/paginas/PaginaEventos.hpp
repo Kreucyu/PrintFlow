@@ -1,9 +1,5 @@
 #pragma once
-// =============================================================================
-// PaginaEventos — o log em tempo real (mais recentes primeiro), com filtros por
-// categoria e busca. A categoria vem do núcleo (categoriaDoEvento), então a
-// CLI e a GUI classificam os eventos da mesma forma.
-// =============================================================================
+
 #include <set>
 #include <vector>
 
@@ -19,11 +15,11 @@ class PaginaEventos : public Pagina {
     Q_OBJECT
 public:
     explicit PaginaEventos(PonteNucleo& ponte, QWidget* pai = nullptr);
-    void mostrarCategoria(CategoriaEvento categoria, bool mostrar);  // mesmo efeito do botão (autoteste)
+    void mostrarCategoria(CategoriaEvento categoria, bool mostrar);
     Tabela* tabela() const { return lista; }
 
 protected:
-    void atualizar(const PacoteDeEstado& pacote, const Historico& historico) override;
+    void atualizar(const PacoteDeEstado& pacote) override;
 
 private:
     void aplicarFiltro();
@@ -37,6 +33,6 @@ private:
     long long ultimaSequenciaMostrada = -1;
     int simulacaoMostrada = 0;
     size_t totalDeEventos = 0;
-    long long perdidos = 0;     // pelo núcleo
-    long long descartados = 0;  // pela GUI
+    long long perdidos = 0;
+    long long descartados = 0;
 };

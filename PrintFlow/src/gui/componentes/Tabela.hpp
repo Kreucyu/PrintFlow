@@ -1,19 +1,5 @@
 #pragma once
-// =============================================================================
-// Tabela — tabela reutilizada por todas as páginas (impressoras, fila, DLQ...).
-//
-// Cada página monta uma lista de LinhaDaTabela a partir do pacote (cópias) e
-// chama atualizar(). A tabela:
-//   * mantém a linha selecionada e a posição da rolagem entre atualizações
-//     (a "chave" identifica a linha: id da impressora, do trabalho...);
-//   * permite ordenar clicando no cabeçalho e filtrar (filtro definido pela página);
-//   * mostra uma mensagem quando está vazia.
-//
-// Peças (padrão Modelo/Visão do Qt):
-//   ModeloTabela   : guarda as linhas (os dados)
-//   FiltroDaTabela : decide quais linhas aparecem e em que ordem
-//   QTableView     : desenha
-// =============================================================================
+
 #include <functional>
 #include <vector>
 
@@ -29,20 +15,20 @@ class QTableView;
 
 struct Celula {
     QString texto;
-    QVariant ordenacao;  // valor para ordenar (ex.: número); vazio = usa o texto
-    QColor cor;          // cor do texto (inválida = cor padrão)
+    QVariant ordenacao;
+    QColor cor;
     bool negrito = false;
     Qt::Alignment alinhamento = Qt::AlignLeft | Qt::AlignVCenter;
 };
 
 struct LinhaDaTabela {
-    QString chave;  // identifica a linha (para manter a seleção)
+    QString chave;
     std::vector<Celula> celulas;
 };
 
-// Atalhos para montar células.
 Celula celulaTexto(const QString& valor, const QColor& cor = QColor(), bool negrito = false);
 Celula celulaNumero(double valor, const QString& textoFormatado, const QColor& cor = QColor());
+Celula celulaInteiro(long long valor, const QColor& cor = QColor());
 
 class ModeloTabela : public QAbstractTableModel {
     Q_OBJECT
@@ -86,18 +72,16 @@ public:
     void reaplicarFiltro();
     void permitirOrdenacao(bool permitir);
     void definirMensagemVazia(const QString& mensagem);
-    void definirLarguraDaColuna(int coluna, int largura);
-    // A coluna que ocupa o espaço que sobrar (ex.: "Arquivo", "Mensagem").
-    void definirColunaElastica(int coluna);
+    void definirColunas(const std::vector<int>& larguras, int colunaElastica);
 
     QString chaveSelecionada() const;
     void selecionar(const QString& chave);
-    int quantidadeDeLinhas() const;  // linhas visíveis (depois do filtro)
+    int quantidadeDeLinhas() const;
     QTableView* visao() const { return tabela; }
 
 signals:
     void selecaoMudou(QString chave);
-    void linhaAtivada(QString chave);  // duplo clique
+    void linhaAtivada(QString chave);
 
 protected:
     bool eventFilter(QObject* objeto, QEvent* evento) override;

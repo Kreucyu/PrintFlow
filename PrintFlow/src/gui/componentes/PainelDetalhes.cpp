@@ -64,7 +64,6 @@ void PainelDetalhes::definirCabecalho(const QString& texto, const QString& texto
 }
 
 void PainelDetalhes::definirCampos(const std::vector<std::pair<QString, QString>>& campos) {
-    // Reaproveita os rótulos já criados; só cria/remove quando o número muda.
     while (linhas.size() < campos.size()) {
         int linha = static_cast<int>(linhas.size());
         auto* nome = new QLabel(conteudo);
@@ -97,7 +96,7 @@ void PainelDetalhes::definirEventos(const std::vector<Evento>& lista) {
                      .arg(qtexto(evento.mensagem));
     }
     if (texto.isEmpty()) texto = "(nenhum evento recente)";
-    if (texto != textoDosEventos) {  // só troca o texto se mudou (não perde a rolagem à toa)
+    if (texto != textoDosEventos) {
         textoDosEventos = texto;
         eventos->setPlainText(texto);
     }

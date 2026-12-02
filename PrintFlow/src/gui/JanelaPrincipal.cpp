@@ -32,7 +32,6 @@ JanelaPrincipal::JanelaPrincipal(PonteNucleo& p, QWidget* pai) : QMainWindow(pai
     resize(1440, 900);
     setMinimumSize(1100, 680);
 
-    // ----- Páginas -----------------------------------------------------------------
     paginas = new QStackedWidget(this);
     paginaDashboard = new PaginaDashboard(ponte, paginas);
     paginaImpressoras = new PaginaImpressoras(ponte, paginas);
@@ -47,7 +46,6 @@ JanelaPrincipal::JanelaPrincipal(PonteNucleo& p, QWidget* pai) : QMainWindow(pai
     nomesDasPaginas = {"Dashboard", "Impressoras", "Workers", "Spool (fila)", "Trabalhos", "DLQ", "Eventos", "Testes"};
     for (Pagina* pagina : listaDePaginas) paginas->addWidget(pagina);
 
-    // ----- Montagem: barra lateral | (barra superior + páginas) ----------------------
     auto* direita = new QWidget(this);
     auto* layoutDireita = new QVBoxLayout(direita);
     layoutDireita->setContentsMargins(0, 0, 0, 0);
@@ -66,7 +64,6 @@ JanelaPrincipal::JanelaPrincipal(PonteNucleo& p, QWidget* pai) : QMainWindow(pai
     mensagemDeStatus = new QLabel("Pronto.", this);
     statusBar()->addWidget(mensagemDeStatus, 1);
 
-    // Camada escura mostrada enquanto a aplicação encerra as threads.
     sobreposicao = new QWidget(central);
     sobreposicao->setObjectName("Sobreposicao");
     sobreposicao->setAttribute(Qt::WA_StyledBackground);
@@ -77,7 +74,6 @@ JanelaPrincipal::JanelaPrincipal(PonteNucleo& p, QWidget* pai) : QMainWindow(pai
     layoutSobreposicao->addWidget(avisoDeEncerramento);
     sobreposicao->hide();
 
-    // ----- Ligações com a ponte (tudo chega na thread da GUI) ------------------------
     connect(&ponte, &PonteNucleo::estadoAtualizado, this, &JanelaPrincipal::receberPacote);
     connect(&ponte, &PonteNucleo::atividadeMudou, this, &JanelaPrincipal::mostrarAtividade);
     connect(&ponte, &PonteNucleo::comandoConcluido, this,
@@ -87,9 +83,6 @@ JanelaPrincipal::JanelaPrincipal(PonteNucleo& p, QWidget* pai) : QMainWindow(pai
     irParaPagina(P_DASHBOARD);
 }
 
-// =============================================================================
-// Montagem
-// =============================================================================
 QWidget* JanelaPrincipal::criarBarraLateral() {
     auto* barra = new QFrame(this);
     barra->setObjectName("BarraLateral");
@@ -140,11 +133,10 @@ QWidget* JanelaPrincipal::criarBarraSuperior() {
     infoDaSimulacao = new QLabel(barra);
     infoDaSimulacao->setObjectName("InfoDaSimulacao");
 
-    // Indicador "comando em execução": barra animada + descrição.
     indicadorDeComando = new QWidget(barra);
     indicadorDeComando->setStyleSheet("background: transparent;");
     barraOcupada = new QProgressBar(indicadorDeComando);
-    barraOcupada->setRange(0, 0);  // 0..0 = animação "ocupado" (sem porcentagem)
+    barraOcupada->setRange(0, 0);
     barraOcupada->setTextVisible(false);
     barraOcupada->setFixedWidth(90);
     textoDoComando = new QLabel(indicadorDeComando);
@@ -189,9 +181,6 @@ QWidget* JanelaPrincipal::criarBarraSuperior() {
     return barra;
 }
 
-// =============================================================================
-// Navegação e atualização
-// =============================================================================
 void JanelaPrincipal::irParaPagina(int indice) {
     if (indice < 0 || indice >= static_cast<int>(listaDePaginas.size())) return;
     paginas->setCurrentIndex(indice);
@@ -200,23 +189,19 @@ void JanelaPrincipal::irParaPagina(int indice) {
         navegacao->setCurrentRow(indice);
     }
     tituloDaPaginaAtual->setText(nomesDasPaginas[static_cast<size_t>(indice)]);
-    if (ultimo) listaDePaginas[static_cast<size_t>(indice)]->receber(ultimo, historico);  // mostra já o mais recente
+    if (ultimo) listaDePaginas[static_cast<size_t>(indice)]->receber(ultimo, historico);
 }
 
 int JanelaPrincipal::quantidadeDePaginas() const {
     return static_cast<int>(listaDePaginas.size());
 }
 
-QString JanelaPrincipal::tituloDaPagina(int indice) const {
-    return nomesDasPaginas[static_cast<size_t>(indice)];
-}
-
 void JanelaPrincipal::receberPacote(PacotePtr pacote) {
     ultimo = pacote;
-    historico.registrar(*pacote);  // o histórico é atualizado mesmo com outra página na tela
+    historico.registrar(*pacote);
     atualizarBarraSuperior();
     atualizarMenu();
-    // Só a página visível redesenha (as outras atualizam quando forem abertas).
+
     listaDePaginas[static_cast<size_t>(paginas->currentIndex())]->receber(pacote, historico);
 }
 
@@ -258,9 +243,6 @@ void JanelaPrincipal::atualizarMenu() {
     saudeNoMenu->setStyleSheet(QString("font-weight: 700; background: transparent; color: %1;").arg(corSaude.name()));
 }
 
-// =============================================================================
-// Comandos: indicador de execução e resultado
-// =============================================================================
 void JanelaPrincipal::mostrarAtividade(int pendentes, const QString& emExecucao) {
     if (pendentes <= 0) {
         indicadorDeComando->hide();
@@ -314,22 +296,19 @@ void JanelaPrincipal::pedirDemonstracao() {
     });
 }
 
-// =============================================================================
-// Fechamento seguro
-// =============================================================================
 void JanelaPrincipal::closeEvent(QCloseEvent* evento) {
-    if (ponte.estaFinalizada()) {  // tudo já terminou: pode fechar
+    if (ponte.estaFinalizada()) {
         evento->accept();
         return;
     }
-    evento->ignore();  // ainda não: primeiro encerramos o núcleo sem travar a tela
+    evento->ignore();
     if (fechando) return;
     fechando = true;
-    paginaTestes->cancelar();  // mata o processo de teste, se houver
+    paginaTestes->cancelar();
     sobreposicao->setGeometry(centralWidget()->rect());
     sobreposicao->show();
     sobreposicao->raise();
-    ponte.finalizar();  // quando terminar, a ponte avisa e chamamos close() de novo
+    ponte.finalizar();
 }
 
 void JanelaPrincipal::resizeEvent(QResizeEvent* evento) {

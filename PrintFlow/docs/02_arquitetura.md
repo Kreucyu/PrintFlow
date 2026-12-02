@@ -55,7 +55,7 @@ os entrega às impressoras; as impressoras devolvem o resultado ao Spooler; o Mo
 |---|---|---|---|
 | principal (terminal ou testes) | 1 | `main.cpp`, `InterfaceTerminal::executar` | lendo o teclado |
 | Processo | 1 por processo | `Processo::executar` | `cv.wait_for` entre envios; semáforo `vagas` se o spool estiver cheio |
-| Escalonador | 1 | `Escalonador::despacharUmTrabalho` | semáforo `trabalhosProntos`; `cvImpressoraLivre` |
+| Escalonador | 1 | `Escalonador::executar` | semáforo `trabalhosProntos`; `cvImpressoraLivre` |
 | Impressora | 1 por impressora | `Impressora::executar` | `cv.wait` (sem trabalho); `cv.wait_until` (durante cada página) |
 | VerificadorDeSaude | 1 | `VerificadorDeSaude::executar` | `cv.wait_for` (intervalo do heartbeat) |
 | Exportação Prometheus | 0 ou 1 | `PrintFlow::executarExportacao` | `cv.wait_for` (intervalo de exportação) |
@@ -106,14 +106,14 @@ Nível 4:  painel::mutexSaida    (só escreve no terminal)
 Regra: uma thread só pode pegar uma trava de nível **maior** do que as que já segura. A espera circular,
 uma das 4 condições de deadlock, fica impossível. Detalhes no doc 05.
 
-As travas do próprio `PrintFlow` (`mutexCicloDeVida`, depois `mutexArquivoExportado`, depois
-`mutexProcessos`) vêm **antes** do nível 1: só quem chama a API as pega, e as threads das impressoras, do
-escalonador e dos processos nunca precisam delas.
+As travas do próprio `PrintFlow` (`mutexCicloDeVida`, depois `mutexArquivo`, depois `mutexProcessos`)
+vêm **antes** do nível 1: só quem chama a API as pega, e as threads das impressoras, do escalonador e dos
+processos nunca precisam delas.
 
 ### Encerramento
 
-`PrintFlow::encerrar()` para quem produz, depois quem despacha e por último quem imprime (passo a passo no
-doc 04). Quando ele retorna:
+`PrintFlow::encerrar()` para primeiro quem produz, depois o verificador, as impressoras e o escalonador
+(passo a passo no doc 04). Quando ele retorna:
 
 * **nenhuma thread do sistema está viva**, nem as de impressoras que estavam sendo removidas naquele
   momento. Remoções imediatas terminam. Remoções **graciosas** são interrompidas, e o trabalho volta à fila
