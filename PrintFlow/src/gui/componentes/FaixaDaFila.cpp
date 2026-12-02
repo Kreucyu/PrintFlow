@@ -1,3 +1,9 @@
+// =====================================================================================================
+// ARQUIVO: FaixaDaFila.cpp
+//
+// O QUE É: o desenho da fila do spool (ver FaixaDaFila.hpp). Só aparência: calcula quantas caixas
+// cabem na largura; se não couberem todas, a última vira "+N" (quantos ficaram de fora).
+// =====================================================================================================
 #include "gui/componentes/FaixaDaFila.hpp"
 
 #include <algorithm>
@@ -10,7 +16,7 @@ FaixaDaFila::FaixaDaFila(QWidget* pai) : QWidget(pai) {}
 
 void FaixaDaFila::definirItens(std::vector<ItemDaFila> novosItens) {
     itens = std::move(novosItens);
-    update();
+    update();   // pede ao Qt um redesenho (ele chamará paintEvent logo depois, na thread da GUI)
 }
 
 void FaixaDaFila::paintEvent(QPaintEvent*) {
@@ -45,6 +51,8 @@ void FaixaDaFila::paintEvent(QPaintEvent*) {
     QFont detalhe = font();
     detalhe.setPointSizeF(9);
 
+    // Uma caixa por trabalho, da esquerda (primeiro da fila) para a direita.
+    // Contorno: azul = o próximo a sair; laranja = retomado após interrupção; cinza = os demais.
     for (int i = 0; i < mostrar; i++) {
         const ItemDaFila& item = itens[static_cast<size_t>(i)];
         QRectF caixa(14 + i * (largura + espaco), topo, largura, altura);

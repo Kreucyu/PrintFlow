@@ -1,3 +1,16 @@
+// =====================================================================================================
+// ARQUIVO: PaginaSpool.cpp
+//
+// O QUE É: a página "Spool (fila)": mostra o BUFFER do produtor-consumidor por dentro.
+//
+// CONCEITOS DE SO:
+//   [SO: SPOOLING] o spool é a área onde os trabalhos esperam a impressora (ela é lenta; os processos
+//   não precisam esperar por ela, só entregam o trabalho e seguem).
+//   [SO: SEMÁFORO] "Capacidade" = valor INICIAL do semáforo "vagas". "Ocupação" = vagas em uso
+//   (capacidade - valor atual de "vagas"). Um trabalho segura a vaga desde que entra até ser concluído
+//   (ou ir para a DLQ); por isso a ocupação conta a fila + os que estão imprimindo.
+//   [SO: PRODUTOR-CONSUMIDOR] a fila em PRONTO é o buffer; a ordem mostrada é a ordem de saída (FIFO).
+// =====================================================================================================
 #include "gui/paginas/PaginaSpool.hpp"
 
 #include <QFrame>

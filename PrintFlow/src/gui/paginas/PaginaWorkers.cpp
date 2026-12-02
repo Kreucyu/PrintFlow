@@ -1,3 +1,16 @@
+// =====================================================================================================
+// ARQUIVO: PaginaWorkers.cpp
+//
+// O QUE É: a página "Workers". Um worker é a "máquina" que hospeda impressoras e manda HEARTBEATS
+// ("estou vivo") periodicamente. Botões: adicionar, simular falha (para os heartbeats), recuperar e remover.
+//
+// CONCEITOS DE SO:
+//   [SO: TOLERÂNCIA A FALHAS] detecção de falha por heartbeat + timeout, feita pela thread do
+//   Verificador de Saúde no núcleo.
+//   [SO: ESTADOS] a máquina de estados do worker (explicada em explicacaoDoEstado, logo abaixo):
+//   ONLINE -> DEGRADED (atrasou) -> OFFLINE (passou do timeout: trabalhos voltam à fila)
+//   -> RECOVERING (voltou a responder) -> ONLINE (depois de N heartbeats seguidos).
+// =====================================================================================================
 #include "gui/paginas/PaginaWorkers.hpp"
 
 #include <QHBoxLayout>
@@ -68,6 +81,7 @@ PaginaWorkers::PaginaWorkers(PonteNucleo& p, QWidget* pai) : Pagina(p, pai) {
     atualizarBotoes();
 }
 
+// [SO: TROCA DE MENSAGENS] Cada ação vira um comando para a thread Executor (ver Pagina::pedir).
 int PaginaWorkers::adicionar(const QString& nome) {
     const std::string nomeDoNucleo = nome.toStdString();
     return pedir(nome.isEmpty() ? QString("Adicionar worker") : "Adicionar worker " + nome, [nomeDoNucleo](PrintFlow& sistema) {

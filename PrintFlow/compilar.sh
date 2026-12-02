@@ -1,4 +1,10 @@
 #!/bin/sh
+# =====================================================================================================
+# ARQUIVO: compilar.sh
+#
+# O QUE É: a versão Linux/macOS (ou MSYS2) do compilar.bat: compila a CLI e o exemplo de deadlock
+# direto com o g++. "set -e" faz o script parar no primeiro erro; -pthread liga o suporte a threads.
+# =====================================================================================================
 set -e
 cd "$(dirname "$0")"
 mkdir -p build

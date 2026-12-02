@@ -1,3 +1,9 @@
+// =====================================================================================================
+// ARQUIVO: Pagina.cpp
+//
+// O QUE É: as funções de apoio da classe-base Pagina (ver Pagina.hpp): pedir comandos, ligar botões e
+// criar peças visuais padronizadas.
+// =====================================================================================================
 #include "gui/paginas/Pagina.hpp"
 
 #include <QFrame>
@@ -10,6 +16,9 @@
 #include "gui/componentes/CartaoMetrica.hpp"
 #include "gui/componentes/Tabela.hpp"
 
+// Embrulha uma ação "bool" numa ação que devolve ResultadoComando e envia pela ponte.
+// [SO: TROCA DE MENSAGENS] a lambda leva CÓPIAS (sucesso, falha, acao) porque vai rodar mais tarde, em
+// outra thread (Executor), depois que esta função já terminou.
 int Pagina::pedir(const QString& descricao, const QString& sucesso, const QString& falha,
                   std::function<bool(PrintFlow&)> acao) {
     return pedir(descricao, [sucesso, falha, acao = std::move(acao)](PrintFlow& sistema) {
@@ -17,6 +26,7 @@ int Pagina::pedir(const QString& descricao, const QString& sucesso, const QStrin
     });
 }
 
+// No clique, pega a chave da linha selecionada (que é o id do item) e chama a ação com esse id.
 void Pagina::aoClicar(QPushButton* botao, Tabela* tabela, std::function<void(int)> acao) {
     connect(botao, &QPushButton::clicked, this, [tabela, acao = std::move(acao)] {
         const int id = tabela->chaveSelecionada().toInt();

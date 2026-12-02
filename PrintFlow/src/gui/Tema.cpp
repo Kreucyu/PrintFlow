@@ -1,3 +1,11 @@
+// =====================================================================================================
+// ARQUIVO: Tema.cpp
+//
+// O QUE É: o visual escuro da GUI. Usa uma "folha de estilo" (QSS), que é o CSS do Qt: as mesmas regras
+// de seletor { propriedade: valor; } de uma página web. "#Nome" escolhe o widget com setObjectName("Nome")
+// e [tipo="primario"] escolhe pelo valor de uma propriedade (setProperty("tipo", "primario")).
+// Não há conceito de SO neste arquivo.
+// =====================================================================================================
 #include "gui/Tema.hpp"
 
 #include <QApplication>
@@ -8,6 +16,8 @@
 
 namespace tema {
 namespace {
+// [C++] R"QSS( ... )QSS" é uma RAW STRING (texto literal de várias linhas, sem precisar escapar nada),
+//       parecida com o text block """ ... """ do Java / a string @"..." ou """...""" do C#.
 const char* const FOLHA_DE_ESTILO = R"QSS(
 QWidget { background-color: #111217; color: #d8d9e0; font-size: 10pt; }
 QToolTip { background-color: #22252b; color: #d8d9e0; border: 1px solid #2c3037; padding: 6px; }
@@ -81,6 +91,7 @@ QDialog QLabel { background: transparent; }
 )QSS";
 }
 
+// Aplica o estilo "Fusion" (igual em todos os sistemas), a paleta de cores, a fonte e a folha de estilo.
 void aplicar(QApplication& aplicacao) {
     aplicacao.setStyle(QStyleFactory::create("Fusion"));
 
@@ -105,11 +116,14 @@ void aplicar(QApplication& aplicacao) {
     aplicacao.setStyleSheet(FOLHA_DE_ESTILO);
 }
 
+// Cor inválida (QColor()) = volta à cor padrão. Só troca o estilo se mudou (evita redesenhar à toa).
 void colorirTexto(QLabel* rotulo, const QColor& cor) {
     const QString estilo = cor.isValid() ? QString("color: %1;").arg(cor.name()) : QString();
     if (rotulo->styleSheet() != estilo) rotulo->setStyleSheet(estilo);
 }
 
+// [SO: ESTADOS] As cores seguem as máquinas de estado do núcleo: verde = normal, amarelo = alerta,
+// vermelho = falha, ciano = recuperando. O "return CINZA" no fim só existe para o compilador não reclamar.
 QColor corDoWorker(EstadoWorker estado) {
     switch (estado) {
         case EstadoWorker::ONLINE:     return VERDE;

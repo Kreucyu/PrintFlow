@@ -1,4 +1,12 @@
 @echo off
+rem =====================================================================================================
+rem ARQUIVO: compilar_gui.bat
+rem
+rem O QUE E: compila tudo (CLI + GUI) com CMake + Ninja usando o MSYS2 UCRT64 (que tem o Qt 6).
+rem Passos: 1) configura (cmake -S . -B build-gui); 2) compila (cmake --build); 3) copia as DLLs do Qt
+rem e do MSYS2 para a pasta build-gui, para o printflow_gui.exe rodar fora do MSYS2.
+rem (Comentarios sem acentos de proposito: o cmd do Windows le este arquivo antes do chcp.)
+rem =====================================================================================================
 chcp 65001 >nul
 cd /d "%~dp0"
 if "%MSYS2%"=="" set MSYS2=C:\msys64

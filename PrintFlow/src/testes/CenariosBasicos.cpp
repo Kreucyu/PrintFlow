@@ -1,7 +1,27 @@
+// =====================================================================================================
+// ARQUIVO: CenariosBasicos.cpp
+//
+// O QUE É: os cenários de teste 1 a 16. Cada função monta uma situação, espera o sistema reagir e
+// confere o resultado com v.verificar(condição, "descrição") (≈ assertTrue do JUnit / Assert.True do xUnit).
+// Acima de cada cenário há um bloco "PROVA:" dizendo o que ele demonstra e o conceito de SO ligado a ele.
+//
+// COMO LER UM CENÁRIO:
+//   - SistemaDeTeste sistema(configuracaoDeTeste(20.0)) cria um PrintFlow com o relógio ACELERADO:
+//     cada 1 segundo simulado dura só 20 ms reais (assim um teste de "1 minuto" roda em ~1 s).
+//   - sistema.relogio().dormir(3.0) = a thread do teste dorme 3 segundos SIMULADOS.
+//   - v.passo(...) e v.info(...) só imprimem texto; quem decide se passou é v.verificar(...).
+//   - sistema.foto() devolve uma CÓPIA do estado; o teste nunca mexe nas travas do núcleo.
+//
+// MAPA RÁPIDO (número · conceito principal):
+//   1 ciclo de estados · 2 vários produtores · 3 vários consumidores · 4 escalonamento (FIFO + mais rápida)
+//   5/9 variável de condição (acordar o escalonador) · 6 join · 7 interrupção + checkpoint
+//   8 espera sem busy waiting · 10 heartbeat e falha de worker · 11 semáforo "vagas" (backpressure)
+//   12 DLQ · 13 estresse (sem deadlock) · 14 encerramento seguro · 15/16 checkpoint de tempos
+// =====================================================================================================
 #include <algorithm>
 #include <cmath>
-#include <random>
-#include <set>
+#include <random>   // gerador de números aleatórios (≈ java.util.Random / System.Random)
+#include <set>      // std::set = conjunto sem repetição, ordenado (≈ TreeSet / SortedSet)
 
 #include "nucleo/Formatacao.hpp"
 #include "simulacao/SimulacaoDeterministica.hpp"
@@ -9,6 +29,7 @@
 
 namespace cenarios {
 namespace {
+// true se os trabalhos estão com ids 1, 2, 3... nessa ordem (prova de FIFO e de ids sem buraco/repetição).
 bool idsEmOrdem(const std::vector<TrabalhoImpressao>& trabalhos) {
     for (size_t i = 0; i < trabalhos.size(); i++) {
         if (trabalhos[i].id != static_cast<int>(i) + 1) return false;
@@ -16,6 +37,11 @@ bool idsEmOrdem(const std::vector<TrabalhoImpressao>& trabalhos) {
     return true;
 }
 
+// CENÁRIO 1 · Impressão normal
+// PROVA: o "caminho feliz". Um trabalho passa por PRONTO -> IMPRIMINDO -> CONCLUIDO e os tempos batem
+// com a conta: 10 páginas ÷ 2 pág/s = 5 s simulados de retorno, e espera ≈ 0 (a impressora estava livre).
+// [SO: ESTADOS] ciclo de vida do trabalho (≈ estados de um processo: pronto, executando, terminado).
+// [SO: TIMER] relógio simulado: configuracaoDeTeste(50.0) = cada segundo simulado dura 50 ms reais.
 void impressaoNormal(Verificacao& v) {
     SistemaDeTeste sistema(configuracaoDeTeste(50.0));
 
@@ -38,6 +64,12 @@ void impressaoNormal(Verificacao& v) {
     v.verificar(foto.paginasImpressas == 10, "10 páginas confirmadas no total");
 }
 
+// CENÁRIO 2 · Múltiplos processos
+// PROVA: 4 threads PRODUTORAS colocam trabalhos na MESMA fila ao mesmo tempo e nada se perde nem se
+// duplica: os ids saem únicos (1 a 12) e a ordem de conclusão é a ordem de chegada (FIFO).
+// [SO: PRODUTOR-CONSUMIDOR] vários produtores, uma fila. [SO: MUTEX] a inserção na fila e a geração do
+// id ficam na região crítica do Spooler; sem o mutex, duas threads poderiam ganhar o MESMO id
+// (condição de corrida / race condition).
 void multiplosProcessos(Verificacao& v) {
     SistemaDeTeste sistema(configuracaoDeTeste(20.0));
 
@@ -59,6 +91,11 @@ void multiplosProcessos(Verificacao& v) {
                 "cada processo teve seus 3 trabalhos aceitos pelo spool");
 }
 
+// CENÁRIO 3 · Múltiplas impressoras
+// PROVA: 3 impressoras (consumidoras) dividem a MESMA fila; todas trabalham e cada trabalho é impresso
+// por UMA só (36 páginas = 9 × 4, nenhuma página repetida).
+// [SO: PRODUTOR-CONSUMIDOR] vários consumidores. [SO: MUTEX] o Escalonador tira cada trabalho da fila
+// UMA vez, dentro da região crítica, e entrega a UMA impressora livre.
 void multiplasImpressoras(Verificacao& v) {
     SistemaDeTeste sistema(configuracaoDeTeste(20.0));
 
@@ -80,6 +117,11 @@ void multiplasImpressoras(Verificacao& v) {
                 "36 páginas no total: nenhum trabalho foi impresso por duas impressoras");
 }
 
+// CENÁRIO 4 · Impressora mais rápida
+// PROVA: a regra de despacho. Entre as impressoras LIVRES, o Escalonador escolhe a MAIS RÁPIDA; mas a
+// ordem da fila continua FIFO (o 1º da fila é despachado primeiro). Um trabalho pequeno TERMINAR antes
+// de um grande não quebra o FIFO, porque FIFO é a ordem de DESPACHO, não de término.
+// [SO: ESCALONAMENTO] FIFO (FCFS) para escolher o trabalho + "processador" mais rápido para executá-lo.
 void impressoraMaisRapida(Verificacao& v) {
     SistemaDeTeste sistema(configuracaoDeTeste(20.0));
 
@@ -107,6 +149,11 @@ void impressoraMaisRapida(Verificacao& v) {
            "s: terminar antes não quebra FIFO, porque FIFO é a ordem de DESPACHO");
 }
 
+// CENÁRIO 5 · Adicionar impressora com o sistema rodando
+// PROVA: uma impressora nova pode entrar a qualquer momento e já começa a consumir a fila.
+// [SO: THREAD] a thread da impressora nasce em tempo de execução.
+// [SO: MONITOR] ao entrar, ela avisa (notify) o Escalonador, que estava esperando (wait) na variável de
+// condição "impressora livre".
 void adicionarImpressoraRodando(Verificacao& v) {
     SistemaDeTeste sistema(configuracaoDeTeste(20.0));
 
@@ -125,6 +172,10 @@ void adicionarImpressoraRodando(Verificacao& v) {
                     std::to_string(b ? b->trabalhosConcluidos : 0) + " concluído(s))");
 }
 
+// CENÁRIO 6 · Remover impressora livre
+// PROVA: remover uma impressora livre é seguro: a thread dela termina (join) ANTES de o objeto ser
+// destruído, nenhum trabalho é interrompido e o sistema continua funcionando com as outras.
+// [SO: JOIN] regra de ouro: nunca destruir um objeto que outra thread ainda pode estar usando.
 void removerImpressoraLivre(Verificacao& v) {
     SistemaDeTeste sistema(configuracaoDeTeste(20.0));
 
@@ -145,6 +196,12 @@ void removerImpressoraLivre(Verificacao& v) {
     v.verificar(depois && depois->impressora == "A", "o trabalho seguinte foi impresso normalmente pela A");
 }
 
+// CENÁRIO 7 · Remover impressora ocupada
+// PROVA: remover a impressora NO MEIO da impressão interrompe o trabalho, que volta para a fila como
+// PRONTO com o progresso salvo. Outra impressora continua SÓ das páginas que faltavam (total = 10).
+// [SO: INTERRUPÇÃO] uma flag + notify acorda a thread que está imprimindo, e ela para na hora.
+// [SO: CHECKPOINT] o progresso é confirmado página por página, então nada se perde nem se repete.
+// [SO: ESTADOS] IMPRIMINDO -> PRONTO (≈ processo preemptado que volta para a fila de prontos).
 void removerImpressoraOcupada(Verificacao& v) {
     SistemaDeTeste sistema(configuracaoDeTeste(20.0));
 
@@ -178,6 +235,10 @@ void removerImpressoraOcupada(Verificacao& v) {
     v.verificar(foto.paginasImpressas == 10, "total de páginas confirmadas = 10 (nada perdido, nada repetido)");
 }
 
+// CENÁRIO 8 · Todas as impressoras indisponíveis
+// PROVA: sem nenhuma impressora, os trabalhos ESPERAM na fila (nenhum se perde) e o Escalonador DORME.
+// [SO: MONITOR] espera bloqueante numa variável de condição: a thread não gasta CPU enquanto espera
+// (o contrário seria "busy waiting", um laço perguntando "já tem impressora?" sem parar).
 void semImpressoras(Verificacao& v) {
     SistemaDeTeste sistema(configuracaoDeTeste(20.0));
 
@@ -196,6 +257,10 @@ void semImpressoras(Verificacao& v) {
     v.info("o Escalonador está DORMINDO na variável de condição (sem busy waiting) até surgir uma impressora");
 }
 
+// CENÁRIO 9 · Recuperação da fila
+// PROVA: continuação do 8. Quando surge uma impressora, o Escalonador ACORDA e a fila volta a andar,
+// atendendo os trabalhos na ordem de chegada.
+// [SO: MONITOR] o notify da impressora nova acorda a thread que estava em wait.
 void recuperacaoDaFila(Verificacao& v) {
     SistemaDeTeste sistema(configuracaoDeTeste(20.0));
 
@@ -212,6 +277,12 @@ void recuperacaoDaFila(Verificacao& v) {
     v.verificar(idsEmOrdem(spooler.concluidos), "foram atendidos na ordem de chegada (FIFO)");
 }
 
+// CENÁRIO 10 · Falha de worker
+// PROVA: o worker-1 "cai" (para de mandar heartbeat). O Verificador de Saúde percebe por TEMPO LIMITE
+// (ONLINE -> DEGRADED -> OFFLINE), a impressora dele fica COM_FALHA e o trabalho volta para a fila com
+// o progresso. Quando o worker volta, passa por RECOVERING até ONLINE. No fim: 24 páginas, sem perda.
+// [SO: TOLERÂNCIA A FALHAS] detecção de falha por heartbeat + timeout (não por um único atraso).
+// [SO: ESTADOS] máquina de estados do worker. [SO: CHECKPOINT] retomada da última página confirmada.
 void falhaDeWorker(Verificacao& v) {
     const Configuracao config = configuracaoDeTeste(20.0);
     SistemaDeTeste sistema(config);
@@ -229,6 +300,8 @@ void falhaDeWorker(Verificacao& v) {
     sistema.relogio().dormir(3.0);
 
     v.passo("Simula a queda do worker-1 (ele para de mandar heartbeat)");
+    // [C++] Uma lambda guardada numa variável (≈ Predicate<EstadoWorker> / Func<EstadoWorker,bool>):
+    //       "espere até o worker-1 chegar a este estado".
     const auto chegouAoEstado = [&](EstadoWorker estado) {
         return esperarAte([&] {
             const auto worker = acharWorker(sistema.foto(), worker1);
@@ -265,6 +338,10 @@ void falhaDeWorker(Verificacao& v) {
                 "24 páginas confirmadas no total: nada perdido, nada repetido");
 }
 
+// CENÁRIO 11, PARTE A · Sobrecarga com política REJEITAR
+// PROVA: spool com 5 vagas e esperaMaximaPorVaga = 0: quando não há vaga, o produtor NÃO espera, o
+// pedido é REJEITADO e contado. 5 aceitos + 3 rejeitados = 8 (nada some sem deixar registro).
+// [SO: SEMÁFORO] tenta pegar uma vaga do semáforo "vagas" sem bloquear. [SO: BACKPRESSURE]
 void rejeitarComSpoolCheio(Verificacao& v) {
     Configuracao config = configuracaoDeTeste(20.0);
     config.capacidadeDoSpool = 5;
@@ -285,6 +362,11 @@ void rejeitarComSpoolCheio(Verificacao& v) {
     v.verificar(foto.contagem(TipoEvento::TRABALHO_REJEITADO) == 3, "as 3 rejeições viraram eventos e métrica");
 }
 
+// CENÁRIO 11, PARTE B · Sobrecarga com política ESPERAR
+// PROVA: spool com 3 vagas e espera permitida: o produtor BLOQUEIA no semáforo "vagas" até um trabalho
+// terminar e devolver a vaga. Todos os 8 entram, nenhum é rejeitado e a ocupação nunca passa de 3.
+// [SO: SEMÁFORO] DOWN bloqueante em "vagas" (produtor) e UP quando o trabalho termina (consumidor).
+// [SO: BACKPRESSURE] o produtor rápido é "freado" pelo consumidor lento.
 void esperarComSpoolCheio(Verificacao& v) {
     Configuracao config = configuracaoDeTeste(20.0);
     config.capacidadeDoSpool = 3;
@@ -303,11 +385,18 @@ void esperarComSpoolCheio(Verificacao& v) {
                     " vez(es) pelo semáforo 'vagas' (backpressure)");
 }
 
+// O cenário 11 roda as duas partes, uma depois da outra, cada uma com seu próprio sistema.
 void sobrecarga(Verificacao& v) {
     rejeitarComSpoolCheio(v);
     esperarComSpoolCheio(v);
 }
 
+// CENÁRIO 12 · Dead Letter Queue (DLQ)
+// PROVA: um trabalho que falha 3 vezes (limiteDeFalhas = 3) não volta mais para a fila: vai para a DLQ
+// (estado FALHOU), com o motivo e o progresso guardados, e a vaga do spool é liberada. Depois de reparar
+// a impressora, o reenvio MANUAL termina o trabalho sem repetir páginas (40 no total).
+// [SO: TOLERÂNCIA A FALHAS] o limite de tentativas impede que um trabalho "envenenado" seja repetido
+// para sempre e ocupe o sistema. [SO: SEMÁFORO] a vaga ("vagas") volta quando ele sai da fila.
 void deadLetterQueue(Verificacao& v) {
     SistemaDeTeste sistema(configuracaoDeTeste(20.0));
 
@@ -349,10 +438,16 @@ void deadLetterQueue(Verificacao& v) {
     v.verificar(foto.paginasImpressas == 40, "total de páginas confirmadas = 40 (as já impressas não se repetiram)");
 }
 
+// CENÁRIO 13 · Concorrência (teste de estresse)
+// PROVA: com MUITAS threads ao mesmo tempo (8 produtores, 5 impressoras, escalonador e verificador) e
+// "caos" no meio (adicionar, remover, falhar e reparar impressoras), tudo termina: 80/80 trabalhos, ids
+// únicos e total de páginas exato. Se houvesse deadlock, esperarConcluidos estouraria o prazo de 20 s.
+// [SO: DEADLOCK] ausência de deadlock graças à ORDEM GLOBAL das travas (ver main.cpp e Spooler.hpp).
+// [SO: MUTEX] ausência de condição de corrida: nada duplicado, nada perdido.
 void concorrencia(Verificacao& v) {
     Configuracao config = configuracaoDeTeste(5.0);
     config.capacidadeDoSpool = 200;
-    SistemaDeTeste sistema(config, false);
+    SistemaDeTeste sistema(config, false);   // false = não imprime cada evento (seriam centenas)
 
     v.passo("8 processos x 10 trabalhos (sementes fixas) e 4 impressoras em 2 workers, tudo ao mesmo tempo");
     const int worker1 = sistema.adicionarWorker("worker-1");
@@ -362,6 +457,8 @@ void concorrencia(Verificacao& v) {
     const int idB1 = sistema.adicionarImpressora("B1", 3.0, worker2);
     sistema.adicionarImpressora("B2", 4.0, worker2);
 
+    // Gerador aleatório com SEMENTE FIXA (≈ new Random(2026)): sorteia sempre os mesmos números, então o
+    // teste é repetível. As threads, porém, ainda se intercalam de um jeito diferente a cada execução.
     std::mt19937 gerador(2026);
     std::uniform_int_distribution<int> sorteioDePaginas(1, 6);
     std::uniform_real_distribution<double> sorteioDeIntervalo(0.0, 0.5);
@@ -400,6 +497,12 @@ void concorrencia(Verificacao& v) {
            " · threads envolvidas: 8 processos + 5 impressoras + escalonador + verificador de saúde");
 }
 
+// CENÁRIO 14 · Encerramento seguro
+// PROVA: encerrar() acorda TODAS as threads, bloqueadas de todos os jeitos possíveis (presa no semáforo
+// "vagas", dormindo entre envios, imprimindo, esperando impressora livre, verificador dormindo), faz
+// join de todas em menos de 3 s e não perde nenhum trabalho aceito.
+// [SO: JOIN] [SO: SEMÁFORO] [SO: MONITOR] [SO: INTERRUPÇÃO] uma thread bloqueada só sai se alguém a
+// acordar. A ordem de encerramento de PrintFlow::encerrar garante que todas sejam acordadas.
 void encerramentoSeguro(Verificacao& v) {
     Configuracao config = configuracaoDeTeste(20.0);
     config.capacidadeDoSpool = 3;
@@ -436,6 +539,17 @@ void encerramentoSeguro(Verificacao& v) {
                 "o trabalho que estava imprimindo voltou para a fila com o progresso");
 }
 
+// CHECKPOINT DE TEMPOS (cenários 15 e 16): 5 trabalhos J1..J5 com 30, 2, 60, 4 e 12 páginas, todos
+// chegando em t = 0. Cada caso diz as impressoras, para qual impressora cada trabalho deve ir e os
+// valores esperados {quantidade, espera média, retorno médio, tempo total}.
+//
+// Conta do Caso A (1 impressora de 2 pág/s, tudo em fila FIFO):
+//   J1 = 15 s, J2 = 1 s, J3 = 30 s, J4 = 2 s, J5 = 6 s  ->  terminam em 15, 16, 46, 48 e 54 s.
+//   espera média  = (0 + 15 + 16 + 46 + 48) / 5 = 25 s
+//   retorno médio = (15 + 16 + 46 + 48 + 54) / 5 = 35,8 s      tempo total = 54 s
+// Conta do Caso B (A = 2 pág/s, B = 1 pág/s): J1 -> A (0 a 15), J2 -> B (0 a 2), J3 -> B (2 a 62),
+//   J4 -> A (15 a 17), J5 -> A (17 a 23). Espera média = (0+0+2+15+17)/5 = 6,8 s;
+//   retorno médio = (15+2+62+17+23)/5 = 23,8 s; tempo total = 62 s.
 struct CasoDoCheckpoint {
     std::string nome;
     std::vector<ImpressoraSimulada> impressoras;
@@ -451,6 +565,8 @@ const std::vector<CasoDoCheckpoint> CASOS_DO_CHECKPOINT = {
     {"Cenário B: A (2 pág/s) e B (1 pág/s)", {{"A", 2.0}, {"B", 1.0}}, {"A", "B", "B", "A", "A"}, {5, 6.8, 23.8, 62.0}},
 };
 
+// Ordena os trabalhos por id, calcula as médias, imprime a tabela e compara com o caso esperado.
+// [C++] "trabalhos" é recebido por VALOR (sem &): é uma cópia, então pode ser ordenada sem afetar quem chamou.
 void compararComCheckpoint(Verificacao& v, std::vector<TrabalhoImpressao> trabalhos, const CasoDoCheckpoint& caso,
                            double toleranciaNasMedias, double toleranciaNoTotal) {
     std::sort(trabalhos.begin(), trabalhos.end(),
@@ -471,6 +587,12 @@ void compararComCheckpoint(Verificacao& v, std::vector<TrabalhoImpressao> trabal
     comparar("tempo total", resumo.tempoTotal, caso.esperado.tempoTotal, toleranciaNoTotal);
 }
 
+// CENÁRIO 15 · Checkpoint determinístico
+// PROVA: as REGRAS (FIFO + impressora livre mais rápida) dão EXATAMENTE os números do checkpoint
+// (tolerância 1e-9, praticamente zero). Usa uma simulação de eventos discretos, sem threads.
+// Também calcula com SJF (Shortest Job First, o menor primeiro) só para comparar.
+// [SO: ESCALONAMENTO] FIFO x SJF: o SJF tem espera média menor, mas pode causar STARVATION (inanição):
+// um trabalho grande pode nunca ser atendido se sempre chegarem trabalhos pequenos.
 void checkpointDeterministico(Verificacao& v) {
     v.info("Simulação de eventos discretos: o relógio salta de evento em evento, sem threads.");
     v.info("Usa as MESMAS regras do Escalonador (FIFO + impressora mais rápida) e as mesmas fórmulas.");
@@ -489,6 +611,11 @@ void checkpointDeterministico(Verificacao& v) {
     v.info("trabalhos pequenos (starvation). Por isso o checkpoint usa FIFO.");
 }
 
+// CENÁRIO 16 · Checkpoint com threads reais
+// PROVA: o sistema de verdade (threads, semáforos, relógio acelerado) chega aos mesmos números do
+// cenário 15, com uma pequena tolerância.
+// [SO: ESCALONAMENTO] a tolerância existe porque o escalonador do SO acorda cada thread um pouco DEPOIS
+// do instante pedido (latência de despertar); são milissegundos que somam no relógio simulado.
 void checkpointComThreads(Verificacao& v) {
     v.info("Agora com o sistema de verdade: threads, semáforos e relógio acelerado (1 s = 50 ms).");
     v.info("Tolerância: ±1 s nas médias e ±2 s no total (o SO acorda cada thread um pouco depois do prazo).");
@@ -510,6 +637,8 @@ void checkpointComThreads(Verificacao& v) {
 }
 }
 
+// O catálogo destes cenários: {número, título, conceitos, função}. A função é passada pelo NOME, sem
+// parênteses, o que guarda um ponteiro para ela (≈ referência de método "Classe::metodo" do Java).
 std::vector<Cenario> cenariosBasicos() {
     return {
         {1, "Impressão normal", "ciclo PRONTO/IMPRIMINDO/CONCLUIDO, relógio simulado", impressaoNormal},

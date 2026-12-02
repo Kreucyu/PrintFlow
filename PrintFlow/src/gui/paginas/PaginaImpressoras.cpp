@@ -1,3 +1,13 @@
+// =====================================================================================================
+// ARQUIVO: PaginaImpressoras.cpp
+//
+// O QUE É: a página "Impressoras" (ver o .hpp para os conceitos de SO).
+// Roteiro igual ao de todas as páginas:
+//   construtor  -> cria botões, tabela e painel de detalhes e liga os cliques;
+//   atualizar() -> a cada foto, refaz as linhas da tabela, habilita/desabilita botões e redesenha os
+//                  detalhes da impressora selecionada;
+//   ações       -> cada botão chama pedir(...), que vira uma MENSAGEM para a thread Executor.
+// =====================================================================================================
 #include "gui/paginas/PaginaImpressoras.hpp"
 
 #include <QHBoxLayout>
@@ -67,6 +77,8 @@ PaginaImpressoras::PaginaImpressoras(PonteNucleo& p, QWidget* pai) : Pagina(p, p
     atualizarBotoes();
 }
 
+// [SO: TROCA DE MENSAGENS] As quatro ações abaixo montam uma lambda e a enviam pela ponte. A lambda só
+// RODA depois, na thread Executor; por isso leva CÓPIAS dos valores ([=] ou a lista de captura).
 int PaginaImpressoras::adicionar(const QString& nome, double velocidade, int idWorker) {
     const std::string nomeDoNucleo = nome.toStdString();
     return pedir(QString("Adicionar impressora %1 (%2 pág/s)").arg(nome, qdecimal(velocidade)),
@@ -147,6 +159,8 @@ void PaginaImpressoras::atualizar(const PacoteDeEstado& pacote) {
     atualizarDetalhes();
 }
 
+// Os botões só ficam ativos quando a ação faz sentido para o ESTADO atual da impressora selecionada
+// (ex.: "Reparar" só com COM_FALHA).
 void PaginaImpressoras::atualizarBotoes() {
     const bool ativa = simulacaoAtiva();
     const FotoImpressora* selecionada = impressoraSelecionada();
@@ -186,6 +200,7 @@ void PaginaImpressoras::atualizarDetalhes() {
         {"Comunicação", i->comunicacaoOk ? "ok" : "sem comunicação (worker não responde): páginas não são confirmadas"},
     });
 
+    // [C++] "const auto& [tempo, valor]" desmonta cada par em duas variáveis (≈ desconstrução de tupla do C#).
     SerieDoGrafico serie{"utilização", tema::AZUL, {}};
     for (const auto& [tempo, valor] : historico->utilizacaoDaImpressora(i->id)) {
         serie.pontos.emplace_back(tempo, valor * 100.0);

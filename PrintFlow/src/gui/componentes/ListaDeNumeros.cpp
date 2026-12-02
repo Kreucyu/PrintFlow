@@ -1,3 +1,9 @@
+// =====================================================================================================
+// ARQUIVO: ListaDeNumeros.cpp
+//
+// O QUE É: monta a grade da ListaDeNumeros. Cada item ocupa 3 colunas da grade (nome, valor, detalhe);
+// os itens descem primeiro pela coluna e depois passam para a próxima (como num jornal).
+// =====================================================================================================
 #include "gui/componentes/ListaDeNumeros.hpp"
 
 #include <QGridLayout>
@@ -11,6 +17,7 @@ ListaDeNumeros::ListaDeNumeros(const QStringList& nomes, int colunas, QWidget* p
     grade->setHorizontalSpacing(12);
     grade->setVerticalSpacing(6);
 
+    // Divisão arredondando para cima: 7 itens em 2 colunas = 4 linhas.
     const int linhas = (static_cast<int>(nomes.size()) + colunas - 1) / colunas;
     for (int i = 0; i < nomes.size(); i++) {
         const int linha = i % linhas;

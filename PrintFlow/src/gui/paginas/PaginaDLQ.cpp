@@ -1,3 +1,16 @@
+// =====================================================================================================
+// ARQUIVO: PaginaDLQ.cpp
+//
+// O QUE É: a página "DLQ". Tabela dos trabalhos que falharam demais, painel de detalhes e o botão
+// "Reenviar para a fila".
+//
+// CONCEITOS DE SO:
+//   [SO: TOLERÂNCIA A FALHAS] em vez de tentar para sempre um trabalho que sempre falha (o que travaria
+//   impressoras e a fila), ele é separado na DLQ com o motivo, e uma pessoa decide o que fazer.
+//   [SO: SEMÁFORO] ao ir para a DLQ, o trabalho DEVOLVE a vaga do spool (UP em "vagas"). Para reenviar,
+//   ele precisa pegar uma vaga de novo; se o spool estiver cheio, o reenvio é recusado.
+//   [SO: CHECKPOINT] as páginas já confirmadas são preservadas: o reenvio continua de onde parou.
+// =====================================================================================================
 #include "gui/paginas/PaginaDLQ.hpp"
 
 #include <QHBoxLayout>
@@ -42,6 +55,8 @@ PaginaDLQ::PaginaDLQ(PonteNucleo& p, QWidget* pai) : Pagina(p, pai) {
     botaoReenviar->setEnabled(false);
 }
 
+// [SO: TROCA DE MENSAGENS] Envia o pedido de reenvio para a thread Executor; o "erro" explica uma recusa
+// (ex.: spool cheio ou sistema encerrado).
 int PaginaDLQ::reenviar(int idTrabalho) {
     return pedir(QString("Reenviar %1 da DLQ").arg(qtrabalho(idTrabalho)), [idTrabalho](PrintFlow& sistema) {
         std::string erro;

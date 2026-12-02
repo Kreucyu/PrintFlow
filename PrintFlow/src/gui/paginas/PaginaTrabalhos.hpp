@@ -1,6 +1,12 @@
+// =====================================================================================================
+// ARQUIVO: PaginaTrabalhos.hpp
+//
+// O QUE É: a página "Trabalhos" (todos os trabalhos + lista de processos). Conceitos de SO em
+// PaginaTrabalhos.cpp ([SO: THREAD] produtoras, [SO: PCB], métricas de [SO: ESCALONAMENTO]).
+// =====================================================================================================
 #pragma once
 
-#include <random>
+#include <random>   // sorteio das páginas e intervalos do botão "Gerar carga"
 
 #include "gui/paginas/Pagina.hpp"
 

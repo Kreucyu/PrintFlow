@@ -1,16 +1,36 @@
+# =====================================================================================================
+# ARQUIVO: CMakeLists.txt
+#
+# O QUE É: a "receita" de compilação do projeto (≈ o pom.xml do Maven / build.gradle do Java, ou o
+# .csproj do C#). O CMake lê este arquivo e gera os comandos de compilação (aqui, para o Ninja).
+#
+# O QUE ELE GERA:
+#   printflow_nucleo  : biblioteca com o núcleo (threads, semáforos, spool...), usada pelos dois programas;
+#   printflow         : a CLI (terminal);
+#   printflow_gui     : a interface gráfica (só se o Qt 6 estiver instalado);
+#   deadlock_didatico : o exemplo isolado de deadlock (exemplos/deadlock_didatico.cpp);
+#   e os testes do CTest (os 24 cenários + testes da linha de comando).
+#
+# Uso típico: cmake -S . -B build -G Ninja   e depois   cmake --build build   e   ctest --test-dir build
+# =====================================================================================================
 cmake_minimum_required(VERSION 3.16)
 project(PrintFlow LANGUAGES CXX)
 
+# C++20, sem extensões específicas do compilador.
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
+# Sem tipo de build escolhido, compila otimizado (Release).
 if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
     set(CMAKE_BUILD_TYPE Release)
 endif()
 
+# [SO: THREAD] a biblioteca de threads do sistema (pthreads no MinGW/Linux).
 find_package(Threads REQUIRED)
 
+# Opcional: "sanitizers" são verificadores do compilador. O "thread" (ThreadSanitizer) detecta CONDIÇÕES
+# DE CORRIDA em tempo de execução; o "address" detecta erros de memória. Ex.: -DPRINTFLOW_SANITIZERS=thread
 set(PRINTFLOW_SANITIZERS "" CACHE STRING "Sanitizers: address,undefined ou thread (vazio = nenhum)")
 if(PRINTFLOW_SANITIZERS)
     if(PRINTFLOW_SANITIZERS MATCHES "thread" AND PRINTFLOW_SANITIZERS MATCHES "address")
@@ -27,6 +47,7 @@ if(PRINTFLOW_SANITIZERS)
     endif()
 endif()
 
+# Liga todos os avisos (warnings) do compilador em cada programa.
 function(printflow_avisos alvo)
     if(MSVC)
         target_compile_options(${alvo} PRIVATE /W4 /permissive- /utf-8 /EHsc)
@@ -35,6 +56,7 @@ function(printflow_avisos alvo)
     endif()
 endfunction()
 
+# O núcleo vira uma biblioteca estática (≈ um .jar / uma .dll de classes) compartilhada pela CLI e pela GUI.
 add_library(printflow_nucleo STATIC
     src/modelos/Impressora.cpp
     src/modelos/Processo.cpp
@@ -56,6 +78,7 @@ target_include_directories(printflow_nucleo PUBLIC src)
 target_link_libraries(printflow_nucleo PUBLIC Threads::Threads)
 printflow_avisos(printflow_nucleo)
 
+# A CLI. No Windows usa a winmm (timeBeginPeriod: timer de 1 ms, ver src/main.cpp).
 add_executable(printflow
     src/main.cpp
     src/interface/InterfaceTerminal.cpp
@@ -66,12 +89,16 @@ if(WIN32)
 endif()
 printflow_avisos(printflow)
 
+# [SO: DEADLOCK] o exemplo didático, independente do resto do projeto.
 add_executable(deadlock_didatico exemplos/deadlock_didatico.cpp)
 target_link_libraries(deadlock_didatico PRIVATE Threads::Threads)
 if(MSVC)
     target_compile_options(deadlock_didatico PRIVATE /utf-8 /EHsc)
 endif()
 
+# TESTES (CTest): um teste por cenário (cenario_01 ... cenario_24). Cada um roda "printflow --cenario N"
+# num processo próprio, com prazo de 180 s e um de cada vez (RUN_SERIAL), para os cenários de tempo não
+# disputarem a CPU entre si. Depois vêm os testes que conferem as mensagens de erro da linha de comando.
 option(PRINTFLOW_TESTES "Registrar os testes no CTest" ON)
 if(PRINTFLOW_TESTES)
     enable_testing()
@@ -111,6 +138,8 @@ if(PRINTFLOW_TESTES)
         --prometheus pasta_que_nao_existe/metricas.prom)
 endif()
 
+# A GUI (Qt 6). AUTOMOC roda o "moc" do Qt, que gera o código dos sinais e slots (Q_OBJECT).
+# WIN32 = programa de janela (sem console). Se o Qt não for encontrado, compila só a CLI.
 option(PRINTFLOW_GUI "Compilar a interface gráfica (requer Qt 6 Widgets)" ON)
 if(PRINTFLOW_GUI)
     find_package(Qt6 6.2 QUIET COMPONENTS Widgets)

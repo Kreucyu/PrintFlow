@@ -1,3 +1,23 @@
+// =====================================================================================================
+// ARQUIVO: Autoteste.cpp
+//
+// O QUE É: o teste automático da interface gráfica, em quatro partes:
+//   testarPonte    (Ponte 1 a 10)     : a comunicação janela <-> Executor <-> Coletor;
+//   testarRobustez (Robustez 1 a 6)   : casos difíceis (pedidos inválidos, trocas no meio, fechar no meio);
+//   testarJanela   (Janela 1 a 9)     : a janela de verdade, usando os métodos públicos das páginas;
+//   capturarTelas  (opcional)         : salva imagens PNG de cada página.
+// Cada verificação imprime [OK] ou [FALHA] e o total vai para o relatório (autoteste_gui.txt).
+//
+// CONCEITOS DE SO TESTADOS AQUI:
+//   [SO: TROCA DE MENSAGENS] os comandos são executados na ordem em que foram pedidos (FIFO) e cada um
+//   recebe exatamente uma resposta (Ponte 2, 5 e 6).
+//   [SO: THREAD] a thread da GUI NUNCA fica bloqueada esperando o núcleo: o MedidorDeLatencia prova isso
+//   mesmo durante uma remoção graciosa demorada e durante a finalização (Ponte 4 e 10).
+//   [SO: JOIN] ao finalizar, todas as simulações foram destruídas, ou seja, todas as threads do núcleo
+//   terminaram (as referências fracas weak_ptr ficam "expired").
+//   [SO: OBSERVABILIDADE] os eventos chegam sem lacunas na numeração (nenhum perdido ou repetido).
+//   [SO: PROCESSO] a página Testes roda um cenário da CLI em outro processo (Janela 8).
+// =====================================================================================================
 #include "gui/Autoteste.hpp"
 
 #include <algorithm>
@@ -37,6 +57,7 @@
 #include "interface/Demonstracao.hpp"
 
 namespace {
+// Conta as verificações e escreve cada linha no console e no arquivo de relatório.
 class RegistroDoTeste {
 public:
     explicit RegistroDoTeste(const QString& arquivo) {
@@ -60,6 +81,9 @@ private:
     std::ofstream saida;
 };
 
+// Espera a condição ficar verdadeira (até limiteMs). Enquanto espera, chama processEvents(), que faz a
+// thread da GUI TRATAR AS MENSAGENS pendentes (pacotes, respostas). Sem isso, nenhuma mensagem seria
+// entregue durante a espera, porque o teste roda na própria thread da GUI.
 bool esperar(const std::function<bool()>& condicao, int limiteMs) {
     QElapsedTimer relogio;
     relogio.start();
@@ -71,6 +95,9 @@ bool esperar(const std::function<bool()>& condicao, int limiteMs) {
     return true;
 }
 
+// [SO: THREAD] Mede se a thread da GUI ficou "congelada". Um timer de 5 ms roda NA thread da GUI; se ela
+// ficar bloqueada (por exemplo, esperando uma trava do núcleo), os tiques atrasam. O maior intervalo
+// entre dois tiques = a maior "travada" da tela. Os testes exigem menos de 200 ms.
 class MedidorDeLatencia {
 public:
     MedidorDeLatencia() {
@@ -95,6 +122,7 @@ private:
     qint64 maximo = 0;
 };
 
+// Guarda tudo o que a ponte mandou para a "janela" (pacotes, respostas, atividade), para conferir depois.
 struct Observador {
     PacotePtr ultimo;
     int pacotes = 0;
@@ -129,6 +157,7 @@ int contarEventos(const std::vector<Evento>& eventos, TipoEvento tipo) {
     return static_cast<int>(std::count_if(eventos.begin(), eventos.end(), [&](const Evento& e) { return e.tipo == tipo; }));
 }
 
+// Fábricas de COMANDOS: devolvem lambdas que serão executadas na thread Executor.
 AcaoDeComando adicionar(const std::string& nome, double velocidade) {
     return [nome, velocidade](PrintFlow& sistema) {
         int id = sistema.adicionarImpressora(nome, velocidade);
@@ -156,6 +185,7 @@ AcaoDeComando criarProcesso(const std::string& nome, std::vector<PedidoDeImpress
     };
 }
 
+// PARTE 1: a ponte sozinha (sem janela). O teste faz o papel da janela: conecta nos sinais da ponte.
 void testarPonte(RegistroDoTeste& r) {
     PonteNucleo ponte;
     Observador obs;
@@ -215,6 +245,8 @@ void testarPonte(RegistroDoTeste& r) {
     }
     r.verificar(sequenciaContinua && obs.eventosPerdidos == 0, "números de sequência dos eventos sem lacunas");
 
+    // [SO: THREAD] O teste mais importante da ponte: o Executor fica vários segundos esperando a remoção
+    // graciosa terminar, mas a thread da GUI continua livre (as fotos chegam e a latência fica baixa).
     r.secao("Ponte 4: remoção GRACIOSA (demorada) não bloqueia a GUI");
     ponte.enviarComando("Processo longo", criarProcesso("Longo", {{"longo.pdf", 150}}));
     bool imprimindo = esperar([&] {
@@ -259,6 +291,8 @@ void testarPonte(RegistroDoTeste& r) {
                     !obs.resultados[idInvalido].second.isEmpty(),
                 "o núcleo recusa com segurança e a GUI recebe a mensagem");
 
+    // [SO: TROCA DE MENSAGENS] / [SO: ESCALONAMENTO] a fila de mensagens do Executor é FIFO: 40 comandos
+    // pedidos de uma vez terminam exatamente na ordem em que foram enviados.
     r.secao("Ponte 6: rajada de 40 comandos mantém a ordem");
     std::vector<int> rajada;
     obs.ordemDeConclusao.clear();
@@ -284,6 +318,8 @@ void testarPonte(RegistroDoTeste& r) {
     r.verificar(trocou, "a GUI passou a receber pacotes da simulação #2");
     r.verificar(trocou && obs.ultimo->foto.spooler.concluidos.empty() && obs.ultimo->metricas.recebidos == 0,
                 "a simulação #2 começa limpa (nada da #1 vazou)");
+    // [C++] weak_ptr::expired() = "o objeto já foi destruído?". Se a simulação #1 foi destruída, todas as
+    //       threads dela terminaram (o destrutor do PrintFlow faz o encerramento com join).
     bool destruida = esperar([&] { return !ponte.simulacoesCriadas().empty() && ponte.simulacoesCriadas()[0].expired(); }, 5000);
     r.verificar(destruida, "a simulação #1 foi destruída (nenhuma referência sobrou)");
 
@@ -323,6 +359,8 @@ void testarPonte(RegistroDoTeste& r) {
     r.verificar(ponte.enviarComando("depois do fim", adicionar("X", 1.0)) == 0, "depois de finalizar, nenhum comando é aceito");
 }
 
+// PARTE 2: casos difíceis (validação dos diálogos, simulação inválida, trocar de simulação ou fechar o
+// programa no meio de uma remoção graciosa, eventos contados mesmo quando descartados, reenvio duplo).
 void testarRobustez(RegistroDoTeste& r) {
     r.secao("Robustez 1: o diálogo \"Novo processo\" usa as mesmas regras da CLI");
     std::vector<PedidoDeImpressao> pedidos;
@@ -543,6 +581,8 @@ size_t totalDeTrabalhos(const PacoteDeEstado& p) {
            p.foto.spooler.dlq.size();
 }
 
+// PARTE 3: a janela de verdade (desenhada fora da tela). Usa os métodos públicos das páginas como se
+// fossem cliques e confere que os números da TELA são iguais aos do NÚCLEO.
 void testarJanela(RegistroDoTeste& r) {
     PonteNucleo ponte;
     JanelaPrincipal janela(ponte);
@@ -731,6 +771,8 @@ void testarJanela(RegistroDoTeste& r) {
                 "nenhuma simulação ficou viva (todas as threads do núcleo terminaram)");
 }
 
+// PARTE 4 (só com --capturas <pasta>): monta uma demonstração com falha de worker e DLQ e salva um PNG de
+// cada página, em dois tamanhos de janela.
 void capturarTelas(RegistroDoTeste& r, const QString& pasta) {
     QDir().mkpath(pasta);
     PonteNucleo ponte;
@@ -793,6 +835,7 @@ void capturarTelas(RegistroDoTeste& r, const QString& pasta) {
 }
 }
 
+// Ponto de entrada (chamado pelo main_gui.cpp). Devolve quantas verificações falharam.
 int executarAutoteste(const QString& pastaDeCapturas, const QString& arquivoDeRelatorio) {
     RegistroDoTeste registro(arquivoDeRelatorio);
     registro.escrever("PrintFlow GUI - autoteste");

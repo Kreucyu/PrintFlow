@@ -1,3 +1,10 @@
+// =====================================================================================================
+// ARQUIVO: PaginaDashboard.hpp
+//
+// O QUE É: a página inicial, o "painel de controle": saúde do sistema, 4 indicadores principais
+// (ocupação do spool, concluídos, throughput, espera média), gráficos e outros números.
+// Conceitos de SO em PaginaDashboard.cpp.
+// =====================================================================================================
 #pragma once
 
 #include <vector>

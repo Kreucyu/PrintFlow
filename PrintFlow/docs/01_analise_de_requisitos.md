@@ -148,7 +148,9 @@ O PrintFlow respeita isso. Os arquivos de log/Prometheus são só saída de obse
 
 ## 7. Avaliação honesta da complexidade
 
-* **Tamanho:** o código não tem comentários; as explicações estão nestes documentos. Sem a GUI, são cerca
+* **Tamanho:** nesta versão (v3.1) o código inteiro está comentado de forma didática, com comparações com
+  Java/C# e marcas `[SO: ...]` que ligam cada trecho ao conceito da disciplina (o guia de C++ e o mapa dos
+  conceitos ficam no topo de `src/main.cpp`); estes documentos continuam valendo. Sem a GUI, são cerca
   de 4.400 linhas (sem contar linhas em branco). O **núcleo** que vocês precisam dominar (`modelos/`,
   `nucleo/`, `monitoramento/`) tem cerca de 2.000. `interface/` e `testes/` (cerca de 2.200 linhas) são
   código de apoio: basta saber o que fazem, não decorar cada linha.

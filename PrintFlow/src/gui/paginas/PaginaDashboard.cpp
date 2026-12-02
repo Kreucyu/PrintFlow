@@ -1,3 +1,19 @@
+// =====================================================================================================
+// ARQUIVO: PaginaDashboard.cpp
+//
+// O QUE É: a montagem e a atualização do Dashboard. Só LÊ a foto e as métricas; não tem comandos.
+//
+// CONCEITOS DE SO:
+//   [SO: OBSERVABILIDADE] / [SO: ESCALONAMENTO] os números que avaliam o sistema:
+//     - Throughput (vazão): trabalhos concluídos por minuto simulado;
+//     - Espera média: tempo que um trabalho passa em PRONTO na fila;
+//     - Retorno médio (turnaround): da chegada até a conclusão;
+//     - Utilização: fração do tempo em que as impressoras estiveram imprimindo.
+//   [SO: SEMÁFORO] "Ocupação do spool" = vagas do semáforo "vagas" em uso / capacidade.
+//   [SO: BACKPRESSURE] "Rejeitados" = pedidos recusados porque o spool estava cheio.
+//   [SO: TOLERÂNCIA A FALHAS] a "saúde" resume: OPERANDO, DEGRADADO (algo falhou, mas funciona) ou
+//   OFFLINE (nenhuma impressora utilizável; os trabalhos esperam na fila sem se perder).
+// =====================================================================================================
 #include "gui/paginas/PaginaDashboard.hpp"
 
 #include <QFrame>
@@ -120,6 +136,8 @@ void PaginaDashboard::mostrarMaisGraficos(bool mostrar) {
                                        : "Mostrar mais gráficos (throughput, estados, utilização)");
 }
 
+// A cada foto: 1) texto da saúde e o motivo; 2) os 4 indicadores; 3) "outros números";
+// 4) gráficos ao longo do tempo (vindos do Historico); 5) rosca dos estados e barras de utilização.
 void PaginaDashboard::atualizar(const PacoteDeEstado& pacote) {
     const Metricas& m = pacote.metricas;
 
@@ -141,6 +159,7 @@ void PaginaDashboard::atualizar(const PacoteDeEstado& pacote) {
     tema::colorirTexto(textoSaude, pacote.simulacaoEncerrada ? tema::CINZA : tema::corDaSaude(m.saude));
     motivoDaSaude->setText(motivo);
 
+    // [C++] lambda guardada numa variável local, usada como função auxiliar (≈ Function<Long,String>).
     auto inteiro = [](long long valor) { return QString::number(valor); };
     const double ocupacao = m.capacidade > 0 ? static_cast<double>(m.pendentes) / m.capacidade : 0.0;
     const QColor corOcupacao = ocupacao >= 0.9 ? tema::VERMELHO : ocupacao >= 0.7 ? tema::AMARELO : QColor();

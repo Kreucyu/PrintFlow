@@ -1,3 +1,10 @@
+// =====================================================================================================
+// ARQUIVO: PaginaSpool.hpp
+//
+// O QUE É: a página "Spool (fila)": cartões com capacidade/ocupação, o desenho da fila e a tabela dos
+// trabalhos esperando. Só leitura (não tem botões). Conceitos de SO em PaginaSpool.cpp
+// ([SO: SPOOLING], [SO: SEMÁFORO], [SO: PRODUTOR-CONSUMIDOR]).
+// =====================================================================================================
 #pragma once
 
 #include <vector>

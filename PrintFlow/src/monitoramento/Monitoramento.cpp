@@ -1,18 +1,25 @@
+// =====================================================================================================
+// ARQUIVO: Monitoramento.cpp
+// =====================================================================================================
 #include "monitoramento/Monitoramento.hpp"
 
 #include <chrono>
 #include <cstddef>
 #include <ctime>
-#include <iomanip>
+#include <iomanip>     // std::put_time, std::setw, std::setfill (formatação de data/hora e números)
 #include <sstream>
 #include <utility>
 
 namespace {
+// Horário real do computador no formato "2026-12-02 14:30:05.123" (para o log e a tela de eventos).
 std::string horarioDeParede() {
     const auto agora = std::chrono::system_clock::now();
     const std::time_t segundos = std::chrono::system_clock::to_time_t(agora);
     const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(agora.time_since_epoch()).count() % 1000;
     std::tm local{};
+    // [C++] "#ifdef _WIN32" é uma decisão feita na COMPILAÇÃO: no Windows usa localtime_s; nos outros
+    //       sistemas usa localtime_r. As duas fazem a mesma coisa (converter para o horário local) de forma
+    //       segura para várias threads (a versão antiga, localtime, não é segura com threads).
 #ifdef _WIN32
     localtime_s(&local, &segundos);
 #else
@@ -24,6 +31,7 @@ std::string horarioDeParede() {
 }
 }
 
+// Nome de cada tipo de evento (o mesmo texto aparece no log, na CLI e na GUI).
 const char* nomeDoTipo(TipoEvento tipo) {
     switch (tipo) {
         case TipoEvento::SISTEMA:                   return "SISTEMA";
@@ -55,6 +63,8 @@ const char* nomeDoTipo(TipoEvento tipo) {
     return "?";
 }
 
+// Classifica cada tipo de evento numa categoria (usada pelos filtros da tela de eventos).
+// [C++] Vários "case" seguidos sem "return/break" entre eles = todos caem no mesmo bloco (como em Java).
 CategoriaEvento categoriaDoEvento(TipoEvento tipo) {
     switch (tipo) {
         case TipoEvento::TRABALHO_RECEBIDO:
@@ -111,9 +121,14 @@ Monitoramento::Monitoramento(const Relogio& relogio, int maximoDeEventos, bool a
       maximoDeEventos(static_cast<size_t>(maximoDeEventos)),
       ativo(ativo) {}
 
+// -----------------------------------------------------------------------------------------------------
+// registrar: chamado por várias threads ao mesmo tempo.
+// -----------------------------------------------------------------------------------------------------
 void Monitoramento::registrar(TipoEvento tipo, const std::string& origem, const std::string& mensagem) {
-    if (!ativo) return;
+    if (!ativo) return;   // monitoramento desligado: não registra nada (leitura atômica)
 
+    // [SO: MUTEX] Região crítica: atualização de métricas compartilhadas (histórico + contagens).
+    // Sem esta trava, duas threads poderiam pegar a mesma "sequencia" ou corromper a deque.
     std::lock_guard<std::mutex> trava(mutex);
     Evento evento;
     evento.sequencia = proximaSequencia++;
@@ -123,29 +138,38 @@ void Monitoramento::registrar(TipoEvento tipo, const std::string& origem, const 
     evento.origem = origem;
     evento.mensagem = mensagem;
 
+    // [C++] "contagens[tipo]++": se o tipo ainda não existe no map, ele é criado com 0 e depois somado.
     contagens[tipo]++;
     eventos.push_back(evento);
+    // Histórico limitado: passou do máximo, descarta o mais antigo (pop_front ≈ removeFirst / Dequeue).
     if (eventos.size() > maximoDeEventos) eventos.pop_front();
 
+    // Arquivo de log (opcional), uma linha por evento. "std::endl" escreve a quebra de linha e grava na hora.
     if (arquivoDeLog.is_open()) {
         arquivoDeLog << evento.dataHora << " | t=" << std::fixed << std::setprecision(2)
                      << evento.tempoSimulado << "s | " << nomeDoTipo(tipo) << " | " << origem
                      << " | " << mensagem << std::endl;
     }
+    // Avisa o ouvinte (se houver). Ele é chamado com a trava: por isso o ouvinte só pode fazer coisa simples
+    // (escrever no terminal) e nunca chamar outra parte do sistema.
     if (ouvinte) ouvinte(evento);
 }
 
+// Cópia das contagens (lida com a trava, para não pegar o map no meio de uma mudança).
 std::map<TipoEvento, long long> Monitoramento::todasAsContagens() const {
     std::lock_guard<std::mutex> trava(mutex);
     return contagens;
 }
 
+// Os "quantidade" eventos mais recentes, em ordem.
 std::vector<Evento> Monitoramento::eventosRecentes(size_t quantidade) const {
     std::lock_guard<std::mutex> trava(mutex);
     size_t inicio = eventos.size() > quantidade ? eventos.size() - quantidade : 0;
+    // [C++] Cria um vector copiando o trecho [inicio, fim) da deque.
     return std::vector<Evento>(eventos.begin() + static_cast<std::ptrdiff_t>(inicio), eventos.end());
 }
 
+// Eventos com número de sequência maior que "sequencia" (a GUI usa para buscar só os novos).
 std::vector<Evento> Monitoramento::eventosDesde(long long sequencia) const {
     std::lock_guard<std::mutex> trava(mutex);
     std::vector<Evento> novos;
@@ -155,6 +179,7 @@ std::vector<Evento> Monitoramento::eventosDesde(long long sequencia) const {
     return novos;
 }
 
+// Abre o arquivo de log em modo "append" (acrescenta no fim, sem apagar o que já havia).
 bool Monitoramento::abrirArquivoDeLog(const std::string& caminho) {
     std::lock_guard<std::mutex> trava(mutex);
     arquivoDeLog.open(caminho, std::ios::app);

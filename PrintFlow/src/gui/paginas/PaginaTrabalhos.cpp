@@ -1,3 +1,17 @@
+// =====================================================================================================
+// ARQUIVO: PaginaTrabalhos.cpp
+//
+// O QUE É: a página "Trabalhos": todos os trabalhos (em qualquer estado) com filtro e busca, e embaixo
+// a lista de processos. Botões: "Novo processo" e "Gerar carga" (vários processos aleatórios).
+//
+// CONCEITOS DE SO:
+//   [SO: THREAD] / [SO: PRODUTOR-CONSUMIDOR] cada processo criado aqui é uma thread PRODUTORA no núcleo:
+//   ela entrega seus pedidos ao spool (um de cada vez, com o intervalo pedido) e termina.
+//   [SO: PCB] cada linha da tabela mostra o "bloco de controle" do trabalho: estado, impressora, chegada,
+//   início, conclusão, espera, retorno, tentativas e falhas.
+//   [SO: ESCALONAMENTO] "Espera" (tempo em PRONTO) e "Retorno" (chegada até conclusão, o turnaround)
+//   são as métricas clássicas para avaliar um escalonador.
+// =====================================================================================================
 #include "gui/paginas/PaginaTrabalhos.hpp"
 
 #include <algorithm>
@@ -23,6 +37,8 @@
 namespace {
 enum ColunaDoTrabalho { C_ID, C_ARQUIVO, C_PROCESSO, C_PAGINAS, C_ESTADO };
 
+// Tentativas = quantas vezes o trabalho já foi para uma impressora: cada interrupção conta uma, mais a
+// tentativa atual (se está imprimindo) ou a que deu certo (se concluiu).
 int tentativasDe(const TrabalhoImpressao& t) {
     bool emAndamentoOuFeito = t.estado == EstadoTrabalho::IMPRIMINDO || t.estado == EstadoTrabalho::CONCLUIDO;
     return t.interrupcoes + (emAndamentoOuFeito ? 1 : 0);
@@ -74,6 +90,7 @@ PaginaTrabalhos::PaginaTrabalhos(PonteNucleo& p, QWidget* pai) : Pagina(p, pai) 
     layout->addWidget(criarTextoFraco("Duplo clique em um trabalho para ver todos os detalhes e os eventos dele.", this));
     layout->addWidget(divisor, 1);
 
+    // Filtro da tabela: por estado (combo) e por texto (id "J12", arquivo ou processo).
     lista->definirFiltro([this](const LinhaDaTabela& linha) {
         const QString estado = filtroDeEstado->currentData().toString();
         if (!estado.isEmpty() && linha.celulas[C_ESTADO].texto != estado) return false;
@@ -100,6 +117,7 @@ PaginaTrabalhos::PaginaTrabalhos(PonteNucleo& p, QWidget* pai) : Pagina(p, pai) 
     });
 }
 
+// [SO: THREAD] O comando enviado ao Executor chama sistema.criarProcesso, que cria uma thread produtora.
 int PaginaTrabalhos::criarProcesso(const QString& nome, const std::vector<PedidoDeImpressao>& pedidos) {
     return pedir(QString("Novo processo %1 (%2 arquivo(s))").arg(nome).arg(pedidos.size()),
                  [nomeDoNucleo = nome.toStdString(), pedidos](PrintFlow& sistema) {
@@ -109,6 +127,8 @@ int PaginaTrabalhos::criarProcesso(const QString& nome, const std::vector<Pedido
                  });
 }
 
+// Sorteia os pedidos AQUI (na thread da GUI) e manda tudo pronto num único comando, que cria
+// "quantidade" threads produtoras de uma vez (muitos produtores concorrentes no spool).
 int PaginaTrabalhos::gerarCarga(int quantidade, int trabalhosPorProcesso, int maximoDePaginas) {
     std::uniform_int_distribution<int> sorteioDePaginas(1, maximoDePaginas);
     std::uniform_real_distribution<double> sorteioDeIntervalo(0.0, 2.0);

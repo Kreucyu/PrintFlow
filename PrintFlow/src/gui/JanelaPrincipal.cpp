@@ -1,3 +1,16 @@
+// =====================================================================================================
+// ARQUIVO: JanelaPrincipal.cpp
+//
+// O QUE É: a montagem da janela e o tratamento dos pacotes, respostas e botões. Tudo aqui roda na
+// thread da GUI.
+//
+// CONCEITOS DE SO:
+//   [SO: TROCA DE MENSAGENS] a janela só reage a mensagens: estadoAtualizado (foto nova),
+//   atividadeMudou (fila de comandos), comandoConcluido (resposta) e finalizacaoConcluida (pode fechar).
+//   Os botões não executam nada no núcleo: eles ENVIAM pedidos pela ponte.
+//   [SO: JOIN] ao fechar, a janela não fecha na hora: mostra "Encerrando..." e espera a ponte avisar que
+//   todas as threads terminaram (encerramento ordenado, sem travar a tela).
+// =====================================================================================================
 #include "gui/JanelaPrincipal.hpp"
 
 #include <QCloseEvent>
@@ -23,6 +36,7 @@
 #include "gui/paginas/PaginaWorkers.hpp"
 #include "interface/Demonstracao.hpp"
 
+// A posição de cada página no menu (enum simples: P_DASHBOARD = 0, P_IMPRESSORAS = 1, ...).
 namespace {
 enum IndiceDaPagina { P_DASHBOARD, P_IMPRESSORAS, P_WORKERS, P_SPOOL, P_TRABALHOS, P_DLQ, P_EVENTOS, P_TESTES };
 }
@@ -32,6 +46,8 @@ JanelaPrincipal::JanelaPrincipal(PonteNucleo& p, QWidget* pai) : QMainWindow(pai
     resize(1440, 900);
     setMinimumSize(1100, 680);
 
+    // Cria as 8 páginas. Cada uma recebe a ponte (para enviar comandos) e o pai "paginas".
+    // [C++] "new" sem "delete" aqui não vaza memória: no Qt, o PAI apaga os filhos quando é apagado.
     paginas = new QStackedWidget(this);
     paginaDashboard = new PaginaDashboard(ponte, paginas);
     paginaImpressoras = new PaginaImpressoras(ponte, paginas);
@@ -46,6 +62,8 @@ JanelaPrincipal::JanelaPrincipal(PonteNucleo& p, QWidget* pai) : QMainWindow(pai
     nomesDasPaginas = {"Dashboard", "Impressoras", "Workers", "Spool (fila)", "Trabalhos", "DLQ", "Eventos", "Testes"};
     for (Pagina* pagina : listaDePaginas) paginas->addWidget(pagina);
 
+    // Layout: [barra lateral | (barra superior em cima da página atual)].
+    // [C++] "auto*" = deixa o compilador deduzir o tipo do ponteiro (≈ "var" do Java/C#).
     auto* direita = new QWidget(this);
     auto* layoutDireita = new QVBoxLayout(direita);
     layoutDireita->setContentsMargins(0, 0, 0, 0);
@@ -64,6 +82,7 @@ JanelaPrincipal::JanelaPrincipal(PonteNucleo& p, QWidget* pai) : QMainWindow(pai
     mensagemDeStatus = new QLabel("Pronto.", this);
     statusBar()->addWidget(mensagemDeStatus, 1);
 
+    // A "cortina" que aparece ao fechar, enquanto as threads do núcleo terminam.
     sobreposicao = new QWidget(central);
     sobreposicao->setObjectName("Sobreposicao");
     sobreposicao->setAttribute(Qt::WA_StyledBackground);
@@ -74,6 +93,8 @@ JanelaPrincipal::JanelaPrincipal(PonteNucleo& p, QWidget* pai) : QMainWindow(pai
     layoutSobreposicao->addWidget(avisoDeEncerramento);
     sobreposicao->hide();
 
+    // [SO: TROCA DE MENSAGENS] as "caixas de entrada" da janela: o que fazer quando cada mensagem chega.
+    // A ponte e a janela estão na mesma thread, então estas chamadas são diretas.
     connect(&ponte, &PonteNucleo::estadoAtualizado, this, &JanelaPrincipal::receberPacote);
     connect(&ponte, &PonteNucleo::atividadeMudou, this, &JanelaPrincipal::mostrarAtividade);
     connect(&ponte, &PonteNucleo::comandoConcluido, this,
@@ -83,6 +104,7 @@ JanelaPrincipal::JanelaPrincipal(PonteNucleo& p, QWidget* pai) : QMainWindow(pai
     irParaPagina(P_DASHBOARD);
 }
 
+// Monta o menu da esquerda: logo, lista de páginas e o indicador de saúde no rodapé.
 QWidget* JanelaPrincipal::criarBarraLateral() {
     auto* barra = new QFrame(this);
     barra->setObjectName("BarraLateral");
@@ -123,6 +145,7 @@ QWidget* JanelaPrincipal::criarBarraLateral() {
     return barra;
 }
 
+// Monta a barra de cima: título da página, estado da simulação, indicador de comando e os botões.
 QWidget* JanelaPrincipal::criarBarraSuperior() {
     auto* barra = new QFrame(this);
     barra->setObjectName("BarraSuperior");
@@ -138,7 +161,7 @@ QWidget* JanelaPrincipal::criarBarraSuperior() {
     indicadorDeComando = new QWidget(barra);
     indicadorDeComando->setStyleSheet("background: transparent;");
     barraOcupada = new QProgressBar(indicadorDeComando);
-    barraOcupada->setRange(0, 0);
+    barraOcupada->setRange(0, 0);   // faixa 0..0 = barra "animada" sem porcentagem (só indica "ocupado")
     barraOcupada->setTextVisible(false);
     barraOcupada->setFixedWidth(90);
     textoDoComando = new QLabel(indicadorDeComando);
@@ -187,6 +210,8 @@ void JanelaPrincipal::irParaPagina(int indice) {
     if (indice < 0 || indice >= static_cast<int>(listaDePaginas.size())) return;
     paginas->setCurrentIndex(indice);
     {
+        // [C++] RAII: enquanto "bloqueio" existir (até o "}"), o menu não emite sinais. Assim, mudar a
+        //       linha selecionada aqui não chama irParaPagina de novo (evita um laço infinito).
         const QSignalBlocker bloqueio(navegacao);
         navegacao->setCurrentRow(indice);
     }
@@ -198,6 +223,9 @@ int JanelaPrincipal::quantidadeDePaginas() const {
     return static_cast<int>(listaDePaginas.size());
 }
 
+// [SO: TROCA DE MENSAGENS] Receive: chegou uma foto nova do Coletor (via ponte).
+// Guarda no histórico, atualiza o topo e o menu e redesenha SÓ a página visível (as outras são
+// atualizadas quando o usuário as abrir: irParaPagina entrega o último pacote).
 void JanelaPrincipal::receberPacote(PacotePtr pacote) {
     ultimo = pacote;
     historico.registrar(*pacote);
@@ -221,6 +249,7 @@ void JanelaPrincipal::atualizarBarraSuperior() {
     botaoEncerrar->setEnabled(!encerrada);
 }
 
+// Atualiza os números ao lado de cada item do menu e a cor da saúde geral.
 void JanelaPrincipal::atualizarMenu() {
     if (!ultimo) return;
     const Metricas& m = ultimo->metricas;
@@ -242,6 +271,7 @@ void JanelaPrincipal::atualizarMenu() {
     tema::colorirTexto(saudeNoMenu, corSaude);
 }
 
+// Mostra "Executando: X (+N na fila)" enquanto houver comandos esperando resposta do Executor.
 void JanelaPrincipal::mostrarAtividade(int pendentes, const QString& emExecucao) {
     if (pendentes <= 0) {
         indicadorDeComando->hide();
@@ -272,6 +302,7 @@ QString JanelaPrincipal::ultimaMensagemDeStatus() const {
     return mensagemDeStatus->text();
 }
 
+// Os três botões da barra superior: cada um só ENVIA um pedido pela ponte e volta na hora.
 void JanelaPrincipal::pedirNovaSimulacao() {
     Configuracao configuracao = ultimo ? ultimo->configuracao : Configuracao{};
     bool demonstracao = false;
@@ -288,6 +319,7 @@ void JanelaPrincipal::pedirEncerramento() {
 }
 
 void JanelaPrincipal::pedirDemonstracao() {
+    // O comando é uma LAMBDA que recebe o PrintFlow. Ela é criada aqui, mas RODA na thread Executor.
     ponte.enviarComando("Montar demonstração", [](PrintFlow& sistema) {
         return montarDemonstracao(sistema) > 0
                    ? ResultadoComando::sucesso("worker-2, 3 impressoras (4, 2 e 1 pág/s) e 3 processos criados")
@@ -295,6 +327,11 @@ void JanelaPrincipal::pedirDemonstracao() {
     });
 }
 
+// Chamado quando o usuário clica no X da janela.
+// 1ª vez: RECUSA o fechamento (ignore), cancela os testes da GUI, mostra a cortina e pede à ponte o
+//         encerramento ordenado (Executor -> Coletor -> join das threads).
+// Quando a ponte avisa "finalizacaoConcluida", o connect do construtor chama close() de novo; agora
+// estaFinalizada() é true e a janela fecha de verdade (accept).
 void JanelaPrincipal::closeEvent(QCloseEvent* evento) {
     if (ponte.estaFinalizada()) {
         evento->accept();

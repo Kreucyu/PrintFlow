@@ -1,3 +1,16 @@
+// =====================================================================================================
+// ARQUIVO: Tabela.cpp
+//
+// O QUE É: a implementação da Tabela (ver o desenho Model/View em Tabela.hpp).
+// Pontos principais:
+//   - ModeloTabela::data responde ao Qt o texto, a cor, o alinhamento e o valor de ordenação de cada
+//     célula, conforme o "papel" pedido (DisplayRole, ForegroundRole, UserRole...);
+//   - ao trocar os dados (a cada pacote), Tabela::atualizar guarda a CHAVE selecionada e a posição da
+//     rolagem e as restaura depois, para a seleção e a rolagem não "pularem";
+//   - uma coluna é "elástica": se todas cabem, ela estica para ocupar a sobra; se não cabem, volta à
+//     largura fixa e aparece a barra de rolagem.
+// Só aparência, roda na thread da GUI.
+// =====================================================================================================
 #include "gui/componentes/Tabela.hpp"
 
 #include <numeric>

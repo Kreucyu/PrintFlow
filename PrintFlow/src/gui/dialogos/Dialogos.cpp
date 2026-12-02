@@ -1,3 +1,14 @@
+// =====================================================================================================
+// ARQUIVO: Dialogos.cpp
+//
+// O QUE É: a implementação dos diálogos (ver Dialogos.hpp). Todos seguem o mesmo roteiro:
+//   1) monta o "Esqueleto" (título, explicação, formulário, área de erro, botões OK/Cancelar);
+//   2) adiciona os campos;
+//   3) ao clicar OK, VALIDA (com as funções de nucleo/Validacao.hpp); se houver erro, mostra em vermelho
+//      e o diálogo continua aberto;
+//   4) dialogo.exec() mostra o diálogo e ESPERA o usuário (diálogo modal). Enquanto isso o Qt roda um
+//      laço de eventos local, então a janela continua recebendo os pacotes do Coletor normalmente.
+// =====================================================================================================
 #include "gui/dialogos/Dialogos.hpp"
 
 #include <QCheckBox>
@@ -20,6 +31,8 @@
 
 namespace dialogos {
 namespace {
+// A parte comum de todos os diálogos. [C++] "QDialog dialogo" é um campo-VALOR (não ponteiro): o
+// diálogo vive dentro do Esqueleto e morre junto com ele, no fim da função que o criou (RAII).
 struct Esqueleto {
     QDialog dialogo;
     QFormLayout* formulario;
@@ -93,6 +106,7 @@ bool novaImpressora(QWidget* pai, const PacoteDeEstado& pacote, DadosDaImpressor
     e.formulario->addRow("Nome", nome);
     e.formulario->addRow("Velocidade", velocidade);
     e.formulario->addRow("Worker", worker);
+    // Validação ao clicar OK. Só chama accept() (fecha com "OK") se estiver tudo certo.
     QObject::connect(e.botoes, &QDialogButtonBox::accepted, &e.dialogo, [&] {
         if (nome->text().trimmed().isEmpty()) return e.mostrarErro("Informe um nome.");
         const std::string invalido = validarTexto("nome da impressora", nome->text().trimmed().toStdString());
@@ -122,6 +136,8 @@ bool novoWorker(QWidget* pai, QString& nome) {
     return true;
 }
 
+// Cada linha: "arquivo páginas [intervalo]", ex.: "relatorio.pdf 10 2,5" (aceita vírgula ou ponto).
+// Para no primeiro erro e devolve a mensagem; "" = tudo certo.
 QString lerPedidos(const QString& texto, std::vector<PedidoDeImpressao>& pedidos) {
     pedidos.clear();
     const QStringList linhas = texto.split('\n', Qt::SkipEmptyParts);
@@ -143,6 +159,7 @@ QString lerPedidos(const QString& texto, std::vector<PedidoDeImpressao>& pedidos
     return QString();
 }
 
+// [SO: THREAD] cada processo criado aqui vira uma thread PRODUTORA no núcleo.
 bool novoProcesso(QWidget* pai, QString& nome, std::vector<PedidoDeImpressao>& pedidos) {
     Esqueleto e(pai, "Novo processo",
                 "Um processo é uma thread que entrega arquivos ao spool e continua rodando. "
@@ -185,6 +202,7 @@ bool carga(QWidget* pai, DadosDaCarga& dados) {
     return true;
 }
 
+// Formulário com a Configuracao inteira (relógio, capacidade do spool, política, heartbeat...).
 bool novaSimulacao(QWidget* pai, Configuracao& config, bool& montarDemonstracao) {
     Esqueleto e(pai, "Nova simulação",
                 "A simulação atual é encerrada com segurança e uma nova começa com estes parâmetros. "

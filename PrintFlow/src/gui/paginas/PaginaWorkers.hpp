@@ -1,3 +1,9 @@
+// =====================================================================================================
+// ARQUIVO: PaginaWorkers.hpp
+//
+// O QUE É: a página "Workers" (máquinas que hospedam impressoras e mandam heartbeats). Conceitos de SO
+// em PaginaWorkers.cpp ([SO: TOLERÂNCIA A FALHAS], [SO: ESTADOS] ONLINE/DEGRADED/OFFLINE/RECOVERING).
+// =====================================================================================================
 #pragma once
 
 #include "gui/paginas/Pagina.hpp"

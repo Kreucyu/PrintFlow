@@ -1,3 +1,11 @@
+// =====================================================================================================
+// ARQUIVO: Graficos.cpp
+//
+// O QUE É: o desenho dos três gráficos (ver Graficos.hpp). Cada paintEvent segue o mesmo roteiro:
+//   1) desenha o fundo e o título; 2) se não há dados, escreve uma mensagem e sai;
+//   3) calcula a escala (converte valores em pixels); 4) desenha eixos, linhas/barras/fatias e legenda.
+// Só aparência, sem conceito de SO. Tudo roda na thread da GUI.
+// =====================================================================================================
 #include "gui/componentes/Graficos.hpp"
 
 #include <algorithm>

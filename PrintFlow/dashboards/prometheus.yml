@@ -1,3 +1,11 @@
+# =====================================================================================================
+# ARQUIVO: prometheus.yml
+#
+# O QUE É: um exemplo de configuração do Prometheus (ferramenta de monitoramento) para coletar as
+# métricas do PrintFlow a cada 5 s. [SO: OBSERVABILIDADE]
+# O PrintFlow grava as métricas num arquivo .prom (opção --prometheus); um exportador de arquivos
+# (por exemplo, o textfile collector do node_exporter, porta 9100) as publica para o Prometheus ler.
+# =====================================================================================================
 global:
   scrape_interval: 5s
 

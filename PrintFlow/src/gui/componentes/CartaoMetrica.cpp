@@ -1,3 +1,10 @@
+// =====================================================================================================
+// ARQUIVO: CartaoMetrica.cpp
+//
+// O QUE É: monta o cartão (título pequeno, valor grande, detalhe) em uma coluna. Só aparência.
+// [C++] Os QLabel criados com "new ...(this)" são apagados pelo Qt junto com o cartão (o pai apaga os
+//       filhos), por isso não existe "delete" aqui.
+// =====================================================================================================
 #include "gui/componentes/CartaoMetrica.hpp"
 
 #include <QLabel>

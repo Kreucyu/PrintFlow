@@ -1,3 +1,9 @@
+// =====================================================================================================
+// ARQUIVO: PaginaTestes.hpp
+//
+// O QUE É: a página que roda os cenários de teste (1 a 24) num PROCESSO separado (printflow.exe) e mostra
+// a saída ao vivo. Detalhes e conceitos de SO (processo filho, pipe, kill, exit code) em PaginaTestes.cpp.
+// =====================================================================================================
 #pragma once
 
 #include <map>
@@ -26,6 +32,7 @@ public:
     QString caminhoDoExecutavel() const;
 
 protected:
+    // Esta página não usa as fotos da simulação: o teste tem o seu próprio PrintFlow no outro processo.
     void atualizar(const PacoteDeEstado&) override {}
 
 private:
@@ -36,7 +43,7 @@ private:
     void atualizarLista();
     void atualizarBotoes();
 
-    QProcess* processo;
+    QProcess* processo;              // o processo filho (printflow.exe)
     Tabela* lista;
     QPlainTextEdit* saida;
     QPushButton* botaoExecutar;
@@ -45,5 +52,5 @@ private:
     QLabel* situacao;
     std::map<int, ResultadoDoCenario> resultados;
     int cenarioAtual = 0;
-    QByteArray restoDaSaida;
+    QByteArray restoDaSaida;         // pedaço de linha que chegou pelo pipe e ainda não terminou
 };

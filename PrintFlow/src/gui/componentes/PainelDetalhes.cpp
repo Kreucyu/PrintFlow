@@ -1,3 +1,10 @@
+// =====================================================================================================
+// ARQUIVO: PainelDetalhes.cpp
+//
+// O QUE É: a montagem e a atualização do painel de detalhes (ver PainelDetalhes.hpp). Os rótulos dos
+// campos são criados uma vez e reaproveitados a cada pacote (criar e apagar widgets 4 vezes por segundo
+// deixaria a tela piscando). Só aparência, roda na thread da GUI.
+// =====================================================================================================
 #include "gui/componentes/PainelDetalhes.hpp"
 
 #include <QGridLayout>

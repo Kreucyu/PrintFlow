@@ -1,3 +1,9 @@
+// =====================================================================================================
+// ARQUIVO: PaginaEventos.hpp
+//
+// O QUE É: a página "Eventos": o LOG do sistema (tudo o que aconteceu, do mais novo para o mais antigo),
+// com filtro por categoria e busca. Conceitos de SO em PaginaEventos.cpp.
+// =====================================================================================================
 #pragma once
 
 #include <set>

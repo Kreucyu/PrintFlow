@@ -1,4 +1,12 @@
 @echo off
+rem =====================================================================================================
+rem ARQUIVO: compilar.bat
+rem
+rem O QUE E: compila a CLI (build\printflow.exe) e o exemplo de deadlock direto com o g++, sem CMake.
+rem Precisa do g++ (MinGW/MSYS2) no PATH. -static gera um .exe que roda sem DLLs extras;
+rem -pthread liga o suporte a threads; -lwinmm e para o timeBeginPeriod (timer de 1 ms).
+rem (Comentarios sem acentos de proposito: o cmd do Windows le este arquivo antes do chcp.)
+rem =====================================================================================================
 chcp 65001 >nul
 cd /d "%~dp0"
 if not exist build mkdir build

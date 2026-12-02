@@ -1,3 +1,16 @@
+// =====================================================================================================
+// ARQUIVO: PaginaEventos.cpp
+//
+// O QUE É: a página "Eventos" (o log). Botões-filtro por categoria, busca por texto e "Seguir novos"
+// (rola para o topo quando chega evento novo).
+//
+// CONCEITOS DE SO:
+//   [SO: OBSERVABILIDADE] o log é como o "dmesg"/Visualizador de Eventos de um SO: cada evento tem um
+//   número de SEQUÊNCIA crescente, o horário real e o tempo simulado. É por ele que se acompanha, na
+//   apresentação, a ordem em que as threads fizeram as coisas.
+//   Os buffers são limitados: o contador avisa quantos eventos antigos já foram descartados pelo núcleo
+//   (buffer circular do Monitoramento) e pela GUI (Historico).
+// =====================================================================================================
 #include "gui/paginas/PaginaEventos.hpp"
 
 #include <QCheckBox>
@@ -84,6 +97,8 @@ void PaginaEventos::aplicarFiltro() {
     contador->setText(texto);
 }
 
+// Os eventos vêm do Historico (não do pacote). Se nada mudou desde a última vez (mesma simulação e
+// mesmo último número de sequência), não refaz a tabela: economiza trabalho a cada pacote.
 void PaginaEventos::atualizar(const PacoteDeEstado&) {
     const auto& eventos = historico->eventos();
     long long ultimaSequencia = eventos.empty() ? 0 : eventos.back().sequencia;

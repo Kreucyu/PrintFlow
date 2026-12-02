@@ -1,3 +1,5 @@
+# Arquivos que o Git deve ignorar: pastas de compilação e arquivos gerados ao rodar o programa
+# (relatório do autoteste da GUI, métricas do Prometheus e logs).
 build/
 build-gui/
 autoteste_gui.txt
