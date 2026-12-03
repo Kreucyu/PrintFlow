@@ -126,7 +126,7 @@ escolhe **qual impressora** (entre as livres). Um trabalho posterior nunca é de
 anterior. Ele pode **terminar** antes, se pegar uma impressora mais rápida ou for menor (cenário 4).
 
 **23. Por que não SJF como algoritmo principal?**
-O checkpoint pede FIFO. Além disso, SJF pode causar **starvation**: um trabalho grande espera para sempre se
+A especificação pede FIFO. Além disso, SJF pode causar **starvation**: um trabalho grande espera para sempre se
 sempre chegarem trabalhos pequenos. No spool o tamanho é conhecido (páginas), então o SJF é possível e
 reduz a espera média (7,4 s contra 25,0 s no cenário A). Por isso ele existe como modo experimental
 (`--sjf`) só para comparação.
@@ -158,7 +158,7 @@ que usa as mesmas regras, dá os números exatos. O cenário 16 mostra a diferen
 Remover uma impressora ocupada, simular falha de impressora ou o worker ficar OFFLINE fazem outra thread
 "sinalizar" a impressora (`pedidoDeInterrupcao` + `notify`). A thread da impressora está dormindo no meio
 da página (`wait_until`), acorda **antes do prazo**, para o que estava fazendo e devolve o trabalho.
-IMPRIMINDO → PRONTO é a transição que o checkpoint chama de interrupção.
+IMPRIMINDO → PRONTO é a transição que a especificação chama de interrupção.
 
 **30. O que acontece quando uma impressora falha?**
 `falharImpressora` → `registrarFalha(FALHA_DA_IMPRESSORA)`: a impressora fica COM_FALHA, o trabalho é
@@ -171,8 +171,8 @@ depois de `reparar-impressora`.
 escalonador entrega as páginas restantes à próxima impressora livre.
 
 **32. Por que a remoção de impressora não conta como falha?**
-Porque é uma ação administrativa prevista no checkpoint ("o job volta à fila com as páginas que faltam").
-Se contasse, remover impressoras poderia mandar trabalhos para a DLQ, contrariando a regra do checkpoint.
+Porque é uma ação administrativa prevista na especificação ("o job volta à fila com as páginas que faltam").
+Se contasse, remover impressoras poderia mandar trabalhos para a DLQ, contrariando a regra da especificação.
 
 **33. O que é uma Dead Letter Queue?**
 Uma área separada para mensagens (aqui, trabalhos) que falharam vezes demais. Evita que um trabalho

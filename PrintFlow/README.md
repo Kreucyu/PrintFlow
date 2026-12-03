@@ -114,7 +114,7 @@ PrintFlow/
 │   │   ├── Monitoramento.*            eventos (log) e contadores
 │   │   ├── Relatorio.hpp              fórmulas de espera/retorno/tempo total
 │   │   └── Metricas.*                 métricas + exportação Prometheus
-│   ├── simulacao/SimulacaoDeterministica.*   valida o checkpoint sem threads
+│   ├── simulacao/SimulacaoDeterministica.*   valida os tempos esperados sem threads
 │   ├── interface/                     terminal (InterfaceTerminal) e desenho (Painel)
 │   ├── testes/                        os 24 cenários de teste/demonstração (básicos 1-16, robustez 17-24)
 │   └── gui/                           interface gráfica Qt 6 (ponte Coletor/Executor, páginas, tema)
@@ -133,7 +133,7 @@ PrintFlow/
 | 04 | [Fluxo de execução](docs/04_fluxo_de_execucao.md) | a vida de um trabalho, passo a passo, com remoção e falhas |
 | 05 | [Sincronização](docs/05_sincronizacao.md) | semáforos, mutexes, variáveis de condição, deadlock |
 | 06 | [Falhas e recuperação](docs/06_falhas_e_recuperacao.md) | os 7 cenários de falha, DLQ, backpressure, "pelo menos uma vez" |
-| 07 | [Métricas e observabilidade](docs/07_metricas_e_observabilidade.md) | relógio, fórmulas, validação do checkpoint, Prometheus |
+| 07 | [Métricas e observabilidade](docs/07_metricas_e_observabilidade.md) | relógio, fórmulas, validação dos tempos, Prometheus |
 | 08 | [Testes](docs/08_testes.md) | os 24 cenários, o CTest, os sanitizers e o que cada teste verifica |
 | 09 | [Se eu modificar isso, o que acontece?](docs/09_se_eu_modificar_isso.md) | impacto real de alterações |
 | 10 | [Roteiro de apresentação](docs/10_roteiro_de_apresentacao.md) | o que mostrar, executar e explicar |
@@ -142,9 +142,9 @@ PrintFlow/
 | 13 | [Relação com a disciplina](docs/13_relacao_com_a_disciplina.md) | teoria × implementação |
 | 14 | [Interface gráfica](docs/14_interface_grafica.md) | GUI Qt 6: arquitetura, threads, comunicação com o núcleo, validação |
 
-## 5. Validação do checkpoint
+## 5. Validação dos tempos
 
-O exemplo do checkpoint (J1=30, J2=2, J3=60, J4=4, J5=12 páginas, chegando juntos):
+O exemplo de referência da especificação (J1=30, J2=2, J3=60, J4=4, J5=12 páginas, chegando juntos):
 
 | Impressoras | Espera média | Retorno médio | Tempo total |
 |---|---|---|---|

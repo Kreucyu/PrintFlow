@@ -21,8 +21,8 @@ Worker → GerenciadorImpressoras → VerificadorDeSaude → PrintFlow → Monit
 | `idProcesso`, `nomeProcesso` | quem pediu |
 | `nomeArquivo` | o que imprimir |
 | `totalPaginas` | tamanho do trabalho |
-| `paginasRestantes` | **checkpoint por página**: só diminui quando uma página é confirmada |
-| `estado` | PRONTO, IMPRIMINDO, CONCLUIDO (checkpoint) ou FALHOU (DLQ, extensão) |
+| `paginasRestantes` | **progresso salvo por página**: só diminui quando uma página é confirmada |
+| `estado` | PRONTO, IMPRIMINDO, CONCLUIDO (especificação) ou FALHOU (DLQ, extensão) |
 | `chegada` | instante (simulado) em que entrou no spool |
 | `inicio` | primeira vez que começou a imprimir (-1 = ainda não) |
 | `fim` | instante da conclusão (-1 = ainda não) |
@@ -76,7 +76,7 @@ teriam a espera **subestimada** (a segunda espera na fila sumiria) e as médias 
 **7. Dependem dela:** `PrintFlow` (cria) e a interface (mostra).
 
 **8. Se fosse removida:** ninguém produziria trabalhos; dava para chamar o Spooler direto da
-interface, mas aí não haveria **várias threads produtoras** (requisito do checkpoint).
+interface, mas aí não haveria **várias threads produtoras** (requisito da especificação).
 
 **9. Se alterar:** se `executar()` esperasse a impressão terminar antes de mandar o próximo, o processo
 ficaria preso à impressora lenta, que é exatamente o problema que o spooling resolve. Se a espera entre
@@ -226,7 +226,7 @@ interrupções e devolver o resultado ao Spooler.
   ser impressa, e uma interrupção perderia uma página de verdade.
 
 **10. Conceitos:** dispositivo de I/O, driver, thread consumidora, interrupção, sincronização condicional,
-checkpoint (confirmação), não compartilhamento do dispositivo.
+progresso salvo por página (confirmação), não compartilhamento do dispositivo.
 
 ---
 
@@ -243,7 +243,7 @@ sempre com a trava do registro.
 
 **7. Dependem dela:** GerenciadorImpressoras.
 
-**8. Se fosse removida:** voltaríamos ao modelo do checkpoint (lista simples de impressoras). O núcleo
+**8. Se fosse removida:** voltaríamos ao modelo da especificação (lista simples de impressoras). O núcleo
 continuaria funcionando; perderíamos heartbeat e falhas de nó.
 
 **9. Se alterar:** se o gerenciador passar a oferecer impressoras de workers DEGRADED ao escalonador
@@ -280,8 +280,8 @@ Escalonador dorme), `proximoIdWorker`, `proximoIdImpressora` e `encerrando`.
 
 **7. Dependem dela:** Escalonador, VerificadorDeSaude, PrintFlow.
 
-**8. Se fosse removida:** não haveria como adicionar/remover impressoras com segurança; o requisito 3 do
-checkpoint cairia.
+**8. Se fosse removida:** não haveria como adicionar/remover impressoras com segurança; o requisito 3 da
+especificação cairia.
 
 **9. Se alterar:**
 * fazer o `join` **dentro** da trava em `removerImpressora` → **risco de deadlock**: se a thread da
@@ -409,7 +409,7 @@ atual) e `gerarTextoPrometheus` (formato de exposição do Prometheus). Chamadas
 
 ### SimulacaoDeterministica — `src/simulacao/SimulacaoDeterministica.hpp/.cpp`
 `simularDeterministico(entradas, impressoras, politica)`: simulação de **eventos discretos**, sem threads. O
-relógio salta de evento em evento e usa as **mesmas** regras do Escalonador. Prova os números do checkpoint
+relógio salta de evento em evento e usa as **mesmas** regras do Escalonador. Prova os números da especificação
 com exatidão (cenário 15). **Se alguém mudar a regra do Escalonador, este teste percebe.**
 
 ### InterfaceTerminal e Painel — `src/interface/`

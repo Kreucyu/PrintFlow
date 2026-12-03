@@ -209,7 +209,7 @@ bool novaSimulacao(QWidget* pai, Configuracao& config, bool& montarDemonstracao)
                 "A velocidade do relógio fica fixa durante toda a simulação.");
     auto* relogio = campoDecimal(1.0, 5000.0, config.msReaisPorSegundoSimulado, 0, " ms por segundo simulado");
     auto* politica = new QComboBox();
-    politica->addItem("FIFO (checkpoint)", static_cast<int>(PoliticaEscalonamento::FIFO));
+    politica->addItem("FIFO (padrão)", static_cast<int>(PoliticaEscalonamento::FIFO));
     politica->addItem("SJF (experimental)", static_cast<int>(PoliticaEscalonamento::SJF_EXPERIMENTAL));
     politica->setCurrentIndex(config.politica == PoliticaEscalonamento::FIFO ? 0 : 1);
     auto* capacidade = campoInteiro(1, limites::CAPACIDADE_MAXIMA, config.capacidadeDoSpool);

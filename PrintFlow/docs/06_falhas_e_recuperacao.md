@@ -4,7 +4,7 @@
 
 | Motivo | Origem | Conta como falha (DLQ)? | Estado da impressora depois |
 |---|---|---|---|
-| `REMOCAO_DA_IMPRESSORA` | `rm-impressora` ou `rm-worker` | **não** (regra do checkpoint) | sai do sistema |
+| `REMOCAO_DA_IMPRESSORA` | `rm-impressora` ou `rm-worker` | **não** (regra da especificação) | sai do sistema |
 | `FALHA_DA_IMPRESSORA` | `falhar-impressora` (atolamento) | sim | `COM_FALHA` até `reparar-impressora` |
 | `FALHA_DO_WORKER` | worker declarado OFFLINE pelo heartbeat | sim | `COM_FALHA` até o worker voltar a ONLINE |
 | `ENCERRAMENTO` | `sair` | não | thread termina |
@@ -15,7 +15,7 @@ passar do limite de falhas). Nenhum trabalho aceito some.
 **O primeiro motivo vale.** Se a impressora falha e é removida antes de a thread dela reagir, a interrupção
 continua sendo uma falha e conta para a DLQ. A remoção ou o encerramento não a apaga (cenário 20).
 
-## 2. Regra de confirmação de páginas (checkpoint por página)
+## 2. Regra de confirmação de páginas (progresso salvo por página)
 
 Em `Impressora::imprimirPaginas`:
 

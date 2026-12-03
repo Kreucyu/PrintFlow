@@ -223,8 +223,8 @@ void testarPonte(RegistroDoTeste& r) {
                 "a impressora A aparece no pacote seguinte");
 
     r.secao("Ponte 3: métricas reais e eventos sem perda");
-    ponte.enviarComando("Processo do checkpoint",
-                        criarProcesso("Checkpoint", {{"J1", 30}, {"J2", 2}, {"J3", 60}, {"J4", 4}, {"J5", 12}}));
+    ponte.enviarComando("Processo de referência",
+                        criarProcesso("Exemplo", {{"J1", 30}, {"J2", 2}, {"J3", 60}, {"J4", 4}, {"J5", 12}}));
     bool cinco = esperar([&] { return obs.ultimo && obs.ultimo->foto.spooler.concluidos.size() == 5; }, 15000);
     r.verificar(cinco, "os 5 trabalhos aparecem concluídos nos pacotes");
     if (cinco) {
@@ -232,7 +232,7 @@ void testarPonte(RegistroDoTeste& r) {
         r.verificar(resumo.esperaMedia == obs.ultimo->metricas.tempos.esperaMedia &&
                         obs.ultimo->metricas.concluidos == 5,
                     "as métricas do pacote são as do núcleo (calcularMetricas)");
-        r.info("espera média " + std::to_string(resumo.esperaMedia) + " s (checkpoint: 25,0)");
+        r.info("espera média " + std::to_string(resumo.esperaMedia) + " s (esperado: 25,0)");
     }
     esperar([&] { return contarEventos(obs.eventosPorSimulacao[1], TipoEvento::TRABALHO_CONCLUIDO) >= 5; }, 3000);
     r.verificar(contarEventos(obs.eventosPorSimulacao[1], TipoEvento::TRABALHO_CONCLUIDO) == 5 &&
@@ -753,7 +753,7 @@ void testarJanela(RegistroDoTeste& r) {
     bool iniciou = janela.testes()->executar(15);
     r.verificar(iniciou, "o cenário 15 começou (" + janela.testes()->caminhoDoExecutavel().toStdString() + ")");
     r.verificar(iniciou && esperar([&] { return !janela.testes()->executando(); }, 60000) && janela.testes()->resultado(15) == ResultadoDoCenario::PASSOU,
-                "o cenário 15 (checkpoint determinístico) passou e a GUI leu o resultado");
+                "o cenário 15 (tempos esperados, determinístico) passou e a GUI leu o resultado");
 
     r.secao("Janela 9: fechar a janela com tudo rodando");
     janela.trabalhos()->gerarCarga(5, 10, 40);

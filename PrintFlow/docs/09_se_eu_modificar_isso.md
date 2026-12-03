@@ -40,7 +40,7 @@ e depois desfaça.
   `return 0;` do ramo FIFO de `Escalonador::escolherTrabalho` por outra regra.
 * **O que muda:** a ordem de despacho. Com SJF, trabalhos menores passam na frente (entre os que estão
   esperando ao mesmo tempo).
-* **O que deixa de funcionar:** a regra do checkpoint. Se o ramo FIFO for alterado (por exemplo, para
+* **O que deixa de funcionar:** a regra da especificação. Se o ramo FIFO for alterado (por exemplo, para
   LIFO), os cenários 2, 9 e 15 falham, porque esperam a ordem de chegada e os números 25,0/35,8.
 * **Efeito colateral:** **starvation**. Um trabalho grande pode nunca ser impresso se sempre chegarem
   menores.
@@ -52,7 +52,7 @@ e depois desfaça.
 
 * **O que muda:** "imprimir" teria de acontecer na thread de quem chama (por exemplo, o escalonador).
 * **O que deixa de funcionar:** paralelismo entre impressoras (só uma imprimiria por vez, porque o
-  escalonador ficaria preso até terminar) e o requisito do checkpoint ("cada impressora roda como uma thread").
+  escalonador ficaria preso até terminar) e o requisito da especificação ("cada impressora roda como uma thread").
 * **Erro possível:** o tempo total vira a soma de todos os trabalhos; a remoção no meio da impressão não
   tem a quem interromper.
 * **Como perceber:** cenário 3 (três impressoras deveriam trabalhar ao mesmo tempo); cenário 16/B
@@ -74,7 +74,7 @@ e depois desfaça.
 ### 6. Não devolver o trabalho interrompido à fila
 
 * **Onde:** em `Impressora::entregarTrabalho`, trocar `spooler.devolverTrabalho(...)` por nada.
-* **O que deixa de funcionar:** a regra principal do checkpoint ("sem perder nenhum job").
+* **O que deixa de funcionar:** a regra principal da especificação ("sem perder nenhum job").
 * **Erro possível:** o trabalho some, a vaga dele no spool **nunca** é liberada (a ocupação fica errada para
   sempre) e o processo que pediu nunca recebe a impressão.
 * **Como perceber:** cenário 7 (fila vazia após a remoção), cenário 14 (aceitos ≠ fila + concluídos), métrica
@@ -86,7 +86,7 @@ e depois desfaça.
 
 * **O que muda:** se o trabalho voltar sempre com `totalPaginas`, a impressão recomeça do zero a cada
   interrupção.
-* **O que deixa de funcionar:** "o que já foi impresso não se perde" (checkpoint).
+* **O que deixa de funcionar:** "o que já foi impresso não se perde" (especificação).
 * **Erro possível:** páginas duplicadas e trabalho que nunca termina se houver falhas frequentes.
 * **Como perceber:** cenário 7 (B imprimiria 10 páginas, não só as restantes; total ≠ 10), cenário 12
   (total ≠ 40).
