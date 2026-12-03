@@ -1,23 +1,5 @@
 #pragma once
-// =============================================================================
-// Relatorio — as fórmulas de tempo exigidas pelo checkpoint.
-//
-// Para cada trabalho CONCLUÍDO (tempos em segundos simulados):
-//   espera  = soma dos períodos em que ficou PRONTO na fila
-//             (sem interrupção, é exatamente: início - chegada)
-//   retorno = fim - chegada                      (turnaround)
-//
-// Para o conjunto de trabalhos:
-//   espera média  = soma das esperas  / quantidade
-//   retorno médio = soma dos retornos / quantidade
-//   tempo total   = (maior fim) - (menor chegada)
-//                   No exemplo do checkpoint todos chegam em t = 0, então o
-//                   tempo total é simplesmente o instante em que o último termina.
-//
-// Esta função é PURA: recebe uma lista e devolve números. É usada pelo
-// painel, pelo relatório final, pela exportação de métricas e pelos testes
-// (inclusive a SimulacaoDeterministica).
-// =============================================================================
+
 #include <algorithm>
 #include <vector>
 

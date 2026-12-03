@@ -5,15 +5,15 @@ o que foi acrescentado, o que foi descartado, quais conflitos apareceram e como 
 
 Hierarquia usada em todas as decisões:
 
-1. **Checkpoint** (`Simulador_de_Spooling_Checkpoint_v2.pdf`): especificação funcional principal.
+1. **Especificação do projeto** (PDF do simulador de spooling): fonte funcional principal.
 2. **Material da disciplina** (`Sistemas Operacionais.pdf`): referência teórica.
 3. **Extensões do prompt** (workers, falhas, observabilidade): só entram se não quebrarem 1 e 2.
 
 ---
 
-## 1. Funcionalidades OBRIGATÓRIAS (checkpoint)
+## 1. Funcionalidades OBRIGATÓRIAS (especificação)
 
-| # | Requisito do checkpoint | Onde está no código |
+| # | Requisito da especificação | Onde está no código |
 |---|---|---|
 | 1 | Criar jobs (processo, arquivo, nº de páginas) | `Spooler::enviarTrabalho` cria o `TrabalhoImpressao` |
 | 2 | Fila única compartilhada por todas as impressoras | `Spooler::fila` (um único `std::deque`) |
@@ -29,10 +29,10 @@ Hierarquia usada em todas as decisões:
 | 12 | Log de eventos e visão da fila/impressoras a qualquer momento | `Monitoramento` + comandos `painel`, `fila`, `eventos` |
 | 13 | Impressora adicionada entra livre e já pega o próximo job | `notify` em `cvImpressoraLivre` ao adicionar |
 | 14 | Impressora removida ocupada: job volta com as páginas que faltam | `Impressora::solicitarEncerramento` + `Spooler::devolverTrabalho` |
-| 15 | Sem impressoras: jobs esperam na fila | o Escalonador dorme em `aguardarImpressoraLivre` |
+| 15 | Sem impressoras: jobs esperam na fila | o Escalonador dorme em `aguardarImpressorasLivres` |
 | 16 | Exemplo de validação (25,0 / 35,8 / 54 e 6,8 / 23,8 / 62) | cenários 15 (exato) e 16 (com threads) |
 
-**Fica de fora pelo checkpoint:** impressão real, interface gráfica, prioridades e gravação da fila em disco.
+**Fica de fora pela especificação:** impressão real, interface gráfica, prioridades e gravação da fila em disco.
 O PrintFlow respeita isso. Os arquivos de log/Prometheus são só saída de observação, não guardam a fila.
 
 ## 2. Conceitos da disciplina que PRECISAM aparecer
@@ -61,10 +61,10 @@ O PrintFlow respeita isso. Os arquivos de log/Prometheus são só saída de obse
 | Worker Nodes simulados (grupos de impressoras) | Sim | Feito. `struct Worker`, sem rede |
 | Heartbeat e health check | Sim | Feito. `VerificadorDeSaude` (1 thread), estados ONLINE/DEGRADED/OFFLINE/RECOVERING |
 | Falha de impressora (atolamento) | Sim | Feito. `falharImpressora` / `repararImpressora` |
-| Checkpoint por página | Sim | Feito. `paginasRestantes` só diminui na confirmação |
+| Progresso salvo por página | Sim | Feito. `paginasRestantes` só diminui na confirmação |
 | Backpressure (capacidade da fila) | Sim | Feito. Semáforo `vagas`; rejeitar na hora ou esperar até um limite |
 | Limite de falhas + DLQ + reenvio manual | Sim | Feito. Lista simples em memória |
-| Remoção graciosa | Sim ("se sobrar tempo" no checkpoint) | Feito. `rm-impressora <id> graciosa` |
+| Remoção graciosa | Sim ("se sobrar tempo" na especificação) | Feito. `rm-impressora <id> graciosa` |
 | Eventos, métricas e painel | Sim | Feito. `Monitoramento`, `Metricas`, `Painel` |
 | Exportação Prometheus | Sim, **sem servidor HTTP** | Feito: arquivo no formato texto do Prometheus |
 | Dashboard Grafana | Opcional | Modelo em `dashboards/` (não necessário para apresentar) |
@@ -78,12 +78,12 @@ O PrintFlow respeita isso. Os arquivos de log/Prometheus são só saída de obse
 | RabbitMQ / Redis / Kubernetes | O objetivo acadêmico é **implementar** a fila e a sincronização, não usar uma pronta. |
 | TCP, sockets, workers em máquinas diferentes | Muito código de rede sem relação com a disciplina; o prompt proíbe como obrigatório. |
 | Servidor HTTP para o Prometheus | Exigiria código de socket diferente no Windows e no Linux. O arquivo `.prom` + *textfile collector* do node_exporter/windows_exporter dá o mesmo resultado sem rede. |
-| Interface gráfica | O checkpoint deixa de fora; o terminal colorido já mostra tudo. |
-| Prioridades no fluxo principal | O checkpoint deixa de fora. |
-| Gravar a fila em disco | O checkpoint deixa de fora. |
+| Interface gráfica | A especificação deixa de fora; o terminal colorido já mostra tudo. |
+| Prioridades no fluxo principal | A especificação deixa de fora. |
+| Gravar a fila em disco | A especificação deixa de fora. |
 | Garantia "exatamente uma vez" | Impossível de prometer honestamente (ver doc 06). Garantimos "pelo menos uma vez" por página. |
 | Strategy com hierarquia de classes para escalonamento | Só há duas políticas; um `if` é mais legível (ver `Escalonador.hpp`). |
-| Uma fila por worker | Quebraria o FIFO **global** do checkpoint. |
+| Uma fila por worker | Quebraria o FIFO **global** da especificação. |
 | Uma thread de heartbeat por worker | Mais threads sem ganho didático; um único verificador simula o envio. |
 | Retentativas automáticas com espera exponencial | Complexidade extra; a recuperação já acontece pela volta à fila. |
 
@@ -105,11 +105,11 @@ O PrintFlow respeita isso. Os arquivos de log/Prometheus são só saída de obse
    impressoras estão disponíveis**.
 
 3. **DLQ × "sem perder nenhum job".**
-   **Solução:** remover impressora (regra do checkpoint) **nunca** conta como falha: o trabalho sempre
+   **Solução:** remover impressora (regra da especificação) **nunca** conta como falha: o trabalho sempre
    volta para a fila. Só falhas (de impressora ou de worker), que são extensões, contam para a DLQ.
    Trabalho na DLQ não está perdido: fica visível, com o motivo, e pode ser reenviado.
 
-4. **"Semáforo protege a fila" (checkpoint) × uso de mutex.**
+4. **"Semáforo protege a fila" (especificação) × uso de mutex.**
    O material da disciplina define **mutex = semáforo iniciado com 1 usado para exclusão mútua**. Usamos
    `std::mutex` para a exclusão mútua e dois `std::counting_semaphore` para **contar** vagas e trabalhos
    prontos (os semáforos "vazio" e "cheio" da disciplina).
@@ -118,18 +118,18 @@ O PrintFlow respeita isso. Os arquivos de log/Prometheus são só saída de obse
    Se cada impressora disputasse o semáforo sozinha, quem acordasse primeiro pegaria o trabalho, e não
    necessariamente a mais rápida.
    **Solução:** o **Escalonador** (uma thread) é o consumidor da fila e decide qual impressora recebe cada
-   trabalho, exatamente como o checkpoint descreve ("quem escolhe a impressora de cada job é o escalonador").
+   trabalho, exatamente como a especificação descreve ("quem escolhe a impressora de cada job é o escalonador").
 
-6. **Threads reais × números exatos do checkpoint.**
+6. **Threads reais × números exatos da especificação.**
    Com threads, o SO acorda cada thread alguns milissegundos depois do prazo, então os tempos medidos
    ficam "quase" iguais.
-   **Solução:** duas validações. O cenário 15 reproduz o checkpoint **exatamente** com uma simulação
+   **Solução:** duas validações. O cenário 15 reproduz os números da especificação **exatamente** com uma simulação
    determinística que usa as mesmas funções de decisão do escalonador. O cenário 16 roda o sistema real e
    compara com tolerância. Não forçamos nenhum número (ver doc 07).
 
 7. **Nomes das métricas no prompt (`printfow_...`).** Era um erro de digitação; usamos `printflow_...`.
 
-8. **Estado extra do trabalho.** O checkpoint tem 3 estados. Acrescentamos `FALHOU` só para trabalhos na
+8. **Estado extra do trabalho.** A especificação tem 3 estados. Acrescentamos `FALHOU` só para trabalhos na
    DLQ (extensão). O fluxo principal continua com PRONTO / IMPRIMINDO / CONCLUÍDO.
 
 ## 6. Decisões técnicas tomadas
@@ -141,19 +141,20 @@ O PrintFlow respeita isso. Os arquivos de log/Prometheus são só saída de obse
 | Despacho | uma thread de Escalonador | garante FIFO + "mais rápida" num único ponto de decisão |
 | Travas | 1 mutex por componente; ordem fixa registro → (impressora ou fila) | prevenção de deadlock por ordem de aquisição |
 | Espera | semáforos e variáveis de condição, **nunca** laço de verificação | sem busy waiting |
-| Relógio | tempo real acelerado (`Relogio`), métricas só em tempo simulado | "relógio interno" do checkpoint; não mistura tempo de parede |
+| Relógio | tempo real acelerado (`Relogio`), métricas só em tempo simulado | "relógio interno" da especificação; não mistura tempo de parede |
 | Encerramento | ordem fixa: processos → spooler → verificador → escalonador → impressoras | nenhuma thread fica presa (cenário 14) |
 | Padrões de projeto | só um **Observer mínimo** (ouvinte de eventos) | os outros não simplificariam nada |
-| Interface | terminal com cores ANSI | o checkpoint exclui GUI; funciona em qualquer máquina |
+| Interface | terminal com cores ANSI | a especificação exclui GUI; funciona em qualquer máquina |
 
 ## 7. Avaliação honesta da complexidade
 
-* **Tamanho:** cerca de 4.700 linhas, mas boa parte é comentário. O **núcleo** que vocês precisam dominar
-  (`modelos/`, `nucleo/`, `Monitoramento`) tem cerca de 2.200 linhas com comentários. `interface/` e `testes/`
-  (cerca de 1.800 linhas) são código de apoio: basta saber o que fazem, não decorar cada linha.
+* **Tamanho:** o código não tem comentários; as explicações estão nestes documentos. Sem a GUI, são cerca
+  de 4.400 linhas (sem contar linhas em branco). O **núcleo** que vocês precisam dominar (`modelos/`,
+  `nucleo/`, `monitoramento/`) tem cerca de 2.000. `interface/` e `testes/` (cerca de 2.200 linhas) são
+  código de apoio: basta saber o que fazem, não decorar cada linha.
 * **Partes fáceis (Dia 1, manhã):** `TrabalhoImpressao`, `Relogio`, `Configuracao`, `Relatorio`, `Escalonador::escolher*`.
 * **Partes centrais (Dia 1, tarde):** `Spooler` (semáforos), `Impressora::executar` (thread + interrupção),
-  `Escalonador::despacharUmTrabalho`.
+  `Escalonador::executar`.
 * **Partes delicadas (Dia 2):** `GerenciadorImpressoras` (ciclo de vida das threads e ordem das travas),
   `VerificadorDeSaude`, encerramento.
 * **Onde costuma haver dúvida:** por que o `join` é feito fora da trava, o "aviso perdido" (lost wakeup),

@@ -1,52 +1,54 @@
 #pragma once
-// =============================================================================
-// Pagina — base de todas as páginas da janela (Dashboard, Impressoras...).
-//
-// Contrato simples:
-//   receber(pacote, historico)    a janela chama com a foto mais recente,
-//                                 SEMPRE na thread da GUI; a página guarda a
-//                                 foto e chama atualizar(), que só redesenha.
-//   pedir(descricao, acao)        a página pede algo ao núcleo; a ação roda na
-//                                 thread do Executor (nunca aqui).
-//
-// Uma página nunca guarda ponteiro para objetos do núcleo: só ids e cópias
-// (o último pacote). Se uma impressora sumir, o comando com o id dela apenas
-// volta com "não encontrada".
-// =============================================================================
+
+#include <functional>
+#include <initializer_list>
+#include <vector>
+
+#include <QStringList>
 #include <QWidget>
 
 #include "gui/Historico.hpp"
 #include "gui/PonteNucleo.hpp"
 
+class CartaoMetrica;
+class QFrame;
+class QHBoxLayout;
 class QLabel;
 class QPushButton;
-class QHBoxLayout;
+class QSplitter;
+class QVBoxLayout;
+class Tabela;
 
 class Pagina : public QWidget {
     Q_OBJECT
 public:
     Pagina(PonteNucleo& ponte, QWidget* pai = nullptr) : QWidget(pai), ponte(ponte) {}
 
-    // Chamado pela JanelaPrincipal com a foto mais recente (só se a página estiver visível).
-    void receber(const PacotePtr& pacote, const Historico& historico) {
+    void receber(const PacotePtr& pacote, const Historico& novoHistorico) {
         ultimo = pacote;
-        if (pacote) atualizar(*pacote, historico);
+        historico = &novoHistorico;
+        atualizar(*pacote);
     }
 
 protected:
-    // Cada página redesenha a partir da foto (cópias): nada aqui toca o núcleo.
-    virtual void atualizar(const PacoteDeEstado& pacote, const Historico& historico) = 0;
+    virtual void atualizar(const PacoteDeEstado& pacote) = 0;
 
-    // Envia um comando para o núcleo (assíncrono: volta na hora).
     int pedir(const QString& descricao, AcaoDeComando acao) { return ponte.enviarComando(descricao, std::move(acao)); }
-
+    int pedir(const QString& descricao, const QString& sucesso, const QString& falha,
+              std::function<bool(PrintFlow&)> acao);
+    void aoClicar(QPushButton* botao, Tabela* tabela, std::function<void(int)> acao);
     bool simulacaoAtiva() const { return ultimo && !ultimo->simulacaoEncerrada; }
 
-    // Ferramentas para montar telas com a mesma aparência.
     static QPushButton* criarBotao(const QString& texto, const QString& tipo, QWidget* pai);
     static QLabel* criarTituloDeSecao(const QString& texto, QWidget* pai);
     static QLabel* criarTextoFraco(const QString& texto, QWidget* pai);
+    static QHBoxLayout* criarBarra(std::initializer_list<QPushButton*> botoes);
+    static QFrame* criarPainel(QWidget* pai);
+    static QFrame* criarPainelDeCartoes(const QStringList& titulos, std::vector<CartaoMetrica*>& cartoes, QWidget* pai);
+    static QSplitter* criarDivisor(Qt::Orientation orientacao, QWidget* principal, QWidget* secundario);
+    QVBoxLayout* criarLayout();
 
     PonteNucleo& ponte;
-    PacotePtr ultimo;  // última foto recebida (cópias; seguro guardar)
+    PacotePtr ultimo;
+    const Historico* historico = nullptr;
 };

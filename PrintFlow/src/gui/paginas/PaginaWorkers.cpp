@@ -23,65 +23,44 @@ QString explicacaoDoEstado(EstadoWorker estado, int heartbeatsParaRecuperar) {
     }
     return {};
 }
-}  // namespace
+}
 
 PaginaWorkers::PaginaWorkers(PonteNucleo& p, QWidget* pai) : Pagina(p, pai) {
-    botaoAdicionar = criarBotao("+  Adicionar worker", "primario", this);
-    botaoRemover = criarBotao("Remover", "perigo", this);
+    botaoAdicionar = criarBotao("Adicionar worker", "primario", this);
     botaoFalha = criarBotao("Simular falha", "", this);
     botaoRecuperar = criarBotao("Recuperar", "", this);
-    auto* barra = new QHBoxLayout();
-    barra->setSpacing(8);
-    for (QPushButton* botao : {botaoAdicionar, botaoRemover, botaoFalha, botaoRecuperar}) barra->addWidget(botao);
+    botaoRemover = criarBotao("Remover", "perigo", this);
+    auto* barra = criarBarra({botaoAdicionar, botaoFalha, botaoRecuperar, botaoRemover});
     barra->addStretch();
 
     lista = new Tabela({"ID", "Nome", "Estado", "Heartbeat", "Capacidade", "Impressoras", "Trabalhos ativos", "Falha simulada"}, this);
     lista->definirMensagemVazia("Nenhum worker.");
-    const int larguras[] = {40, 110, 104, 96, 96, 200, 116, 110};
-    for (int i = 0; i < 8; i++) lista->definirLarguraDaColuna(i, larguras[i]);
-    lista->definirColunaElastica(5);  // "Impressoras"
+    lista->definirColunas({40, 110, 104, 96, 96, 140, 116, 110}, 5);
 
-    detalhes = new PainelDetalhes("Selecione um worker para ver os detalhes.", this);
+    detalhes = new PainelDetalhes(this);
 
-    auto* divisor = new QSplitter(Qt::Horizontal, this);
-    divisor->addWidget(lista);
-    divisor->addWidget(detalhes);
-    divisor->setStretchFactor(0, 3);
-    divisor->setStretchFactor(1, 1);
-    divisor->setSizes({840, 380});
-    divisor->setChildrenCollapsible(false);
+    auto* divisor = criarDivisor(Qt::Horizontal, lista, detalhes);
+    divisor->setSizes({880, 340});
 
-    auto* layout = new QVBoxLayout(this);
-    layout->setContentsMargins(20, 18, 20, 20);
-    layout->setSpacing(10);
+    auto* layout = criarLayout();
     layout->addLayout(barra);
     layout->addWidget(criarTextoFraco(
         "Simular falha: o worker para de mandar heartbeat e suas impressoras param de confirmar páginas. "
         "O verificador de saúde percebe pelo atraso: ONLINE → DEGRADED → OFFLINE (trabalhos voltam à fila). "
-        "Recuperar: os heartbeats voltam → RECOVERING → ONLINE.", this));
+        "Recuperar: os heartbeats voltam → RECOVERING → ONLINE. Selecione um worker para ver os detalhes.", this));
     layout->addWidget(divisor, 1);
 
     connect(botaoAdicionar, &QPushButton::clicked, this, [this] {
         QString nome;
         if (dialogos::novoWorker(this, nome)) adicionar(nome);
     });
-    connect(botaoRemover, &QPushButton::clicked, this, [this] {
-        int id = idSelecionado();
-        if (id > 0 && dialogos::confirmar(this, "Remover worker",
-                                          QString("Remover o worker #%1 e todas as suas impressoras? Os trabalhos em "
-                                                  "andamento voltam para a fila (sem contar como falha).").arg(id),
-                                          "Remover")) {
-            remover(id);
-        }
+    aoClicar(botaoRemover, lista, [this](int id) {
+        const QString pergunta = QString("Remover o worker #%1 e todas as suas impressoras? Os trabalhos em "
+                                         "andamento voltam para a fila (sem contar como falha).").arg(id);
+        if (dialogos::confirmar(this, "Remover worker", pergunta, "Remover")) remover(id);
     });
-    connect(botaoFalha, &QPushButton::clicked, this, [this] {
-        int id = idSelecionado();
-        if (id > 0) simularFalha(id);
-    });
-    connect(botaoRecuperar, &QPushButton::clicked, this, [this] {
-        int id = idSelecionado();
-        if (id > 0) recuperar(id);
-    });
+    aoClicar(botaoFalha, lista, [this](int id) { simularFalha(id); });
+    aoClicar(botaoRecuperar, lista, [this](int id) { recuperar(id); });
     connect(lista, &Tabela::selecaoMudou, this, [this] {
         atualizarBotoes();
         atualizarDetalhes();
@@ -89,9 +68,6 @@ PaginaWorkers::PaginaWorkers(PonteNucleo& p, QWidget* pai) : Pagina(p, pai) {
     atualizarBotoes();
 }
 
-// =============================================================================
-// Ações
-// =============================================================================
 int PaginaWorkers::adicionar(const QString& nome) {
     const std::string nomeDoNucleo = nome.toStdString();
     return pedir(nome.isEmpty() ? QString("Adicionar worker") : "Adicionar worker " + nome, [nomeDoNucleo](PrintFlow& sistema) {
@@ -102,37 +78,25 @@ int PaginaWorkers::adicionar(const QString& nome) {
 }
 
 int PaginaWorkers::remover(int idWorker) {
-    return pedir(QString("Remover worker #%1").arg(idWorker), [idWorker](PrintFlow& sistema) {
-        return sistema.removerWorker(idWorker) ? ResultadoComando::sucesso(QString("worker #%1 removido").arg(idWorker))
-                                               : ResultadoComando::falha(QString("worker #%1 não encontrado").arg(idWorker));
-    });
+    return pedir(QString("Remover worker #%1").arg(idWorker), QString("worker #%1 removido").arg(idWorker),
+                 QString("worker #%1 não encontrado").arg(idWorker),
+                 [=](PrintFlow& sistema) { return sistema.removerWorker(idWorker); });
 }
 
 int PaginaWorkers::simularFalha(int idWorker) {
-    return pedir(QString("Simular falha do worker #%1").arg(idWorker), [idWorker](PrintFlow& sistema) {
-        return sistema.simularFalhaDoWorker(idWorker)
-                   ? ResultadoComando::sucesso(QString("worker #%1 parou de responder").arg(idWorker))
-                   : ResultadoComando::falha("worker inexistente ou já com falha");
-    });
+    return pedir(QString("Simular falha do worker #%1").arg(idWorker),
+                 QString("worker #%1 parou de responder").arg(idWorker), "worker inexistente ou já com falha",
+                 [=](PrintFlow& sistema) { return sistema.simularFalhaDoWorker(idWorker); });
 }
 
 int PaginaWorkers::recuperar(int idWorker) {
-    return pedir(QString("Recuperar worker #%1").arg(idWorker), [idWorker](PrintFlow& sistema) {
-        return sistema.recuperarWorker(idWorker)
-                   ? ResultadoComando::sucesso(QString("worker #%1 voltou a responder").arg(idWorker))
-                   : ResultadoComando::falha("worker inexistente ou sem falha simulada");
-    });
-}
-
-// =============================================================================
-// Desenho
-// =============================================================================
-int PaginaWorkers::idSelecionado() const {
-    return lista->chaveSelecionada().toInt();
+    return pedir(QString("Recuperar worker #%1").arg(idWorker),
+                 QString("worker #%1 voltou a responder").arg(idWorker), "worker inexistente ou sem falha simulada",
+                 [=](PrintFlow& sistema) { return sistema.recuperarWorker(idWorker); });
 }
 
 const FotoWorker* PaginaWorkers::workerSelecionado() const {
-    int id = idSelecionado();
+    const int id = lista->chaveSelecionada().toInt();
     if (!ultimo || id <= 0) return nullptr;
     for (const FotoWorker& w : ultimo->foto.workers) {
         if (w.id == id) return &w;
@@ -140,23 +104,21 @@ const FotoWorker* PaginaWorkers::workerSelecionado() const {
     return nullptr;
 }
 
-void PaginaWorkers::atualizar(const PacoteDeEstado& pacote, const Historico& h) {
-    historico = &h;
+void PaginaWorkers::atualizar(const PacoteDeEstado& pacote) {
     std::vector<LinhaDaTabela> linhas;
     for (const FotoWorker& w : pacote.foto.workers) {
         QStringList nomes;
         for (const FotoImpressora& i : w.impressoras) nomes << qtexto(i.nome);
         QColor corDoAtraso = w.atrasoDoHeartbeat > pacote.configuracao.limiteDegradado ? tema::LARANJA : QColor();
         linhas.push_back({QString::number(w.id),
-                          {celulaNumero(w.id, QString::number(w.id)),
+                          {celulaInteiro(w.id),
                            celulaTexto(qtexto(w.nome), QColor(), true),
-                           celulaTexto(nomeDoEstado(w.estado), tema::corDoWorker(w.estado), true),
+                           celulaTexto(nomeDoEstado(w.estado), tema::corDoWorker(w.estado)),
                            celulaNumero(w.atrasoDoHeartbeat, "há " + qsegundos(w.atrasoDoHeartbeat), corDoAtraso),
                            celulaNumero(w.capacidade, qdecimal(w.capacidade) + " pág/s"),
                            celulaTexto(nomes.isEmpty() ? QString("(nenhuma)") : QString("%1: %2").arg(nomes.size()).arg(nomes.join(", "))),
-                           celulaNumero(w.trabalhosAtivos, QString::number(w.trabalhosAtivos)),
-                           celulaTexto(w.falhaSimulada ? "SIM" : "não", w.falhaSimulada ? tema::VERMELHO : tema::TEXTO_FRACO,
-                                       w.falhaSimulada)}});
+                           celulaInteiro(w.trabalhosAtivos),
+                           celulaTexto(w.falhaSimulada ? "SIM" : "não", w.falhaSimulada ? tema::VERMELHO : tema::TEXTO_FRACO)}});
     }
     lista->atualizar(std::move(linhas));
     atualizarBotoes();
@@ -174,25 +136,21 @@ void PaginaWorkers::atualizarBotoes() {
 
 void PaginaWorkers::atualizarDetalhes() {
     const FotoWorker* w = workerSelecionado();
-    if (w == nullptr || !ultimo) {
+    if (w == nullptr) {
         detalhes->mostrarVazio();
         return;
     }
     detalhes->definirCabecalho(QString("#%1  %2").arg(w->id).arg(qtexto(w->nome)), nomeDoEstado(w->estado),
                                tema::corDoWorker(w->estado));
 
-    // Histórico do worker: contado a partir dos EVENTOS reais guardados pela GUI.
-    int degradacoes = 0, quedas = 0, recuperacoes = 0;
-    std::vector<Evento> relacionados;
-    if (historico != nullptr) {
-        const auto& eventos = historico->eventos();
-        for (auto it = eventos.rbegin(); it != eventos.rend(); ++it) {
-            if (it->origem != w->nome) continue;
-            if (it->tipo == TipoEvento::WORKER_DEGRADADO) degradacoes++;
-            if (it->tipo == TipoEvento::WORKER_OFFLINE) quedas++;
-            if (it->tipo == TipoEvento::WORKER_RECUPERADO) recuperacoes++;
-            if (relacionados.size() < 40) relacionados.push_back(*it);
-        }
+    int degradacoes = 0;
+    int quedas = 0;
+    int recuperacoes = 0;
+    for (const Evento& evento : historico->eventos()) {
+        if (evento.origem != w->nome) continue;
+        if (evento.tipo == TipoEvento::WORKER_DEGRADADO) degradacoes++;
+        if (evento.tipo == TipoEvento::WORKER_OFFLINE) quedas++;
+        if (evento.tipo == TipoEvento::WORKER_RECUPERADO) recuperacoes++;
     }
     QStringList impressoras;
     for (const FotoImpressora& i : w->impressoras) {
@@ -209,5 +167,6 @@ void PaginaWorkers::atualizarDetalhes() {
         {"Trabalhos ativos", QString::number(w->trabalhosAtivos)},
         {"Histórico", QString("%1 degradação(ões) · %2 queda(s) · %3 recuperação(ões)").arg(degradacoes).arg(quedas).arg(recuperacoes)},
     });
-    detalhes->definirEventos(relacionados);
+    detalhes->definirEventos(
+        historico->eventosRecentes(40, [&](const Evento& evento) { return evento.origem == w->nome; }));
 }

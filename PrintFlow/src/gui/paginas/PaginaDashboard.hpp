@@ -1,9 +1,5 @@
 #pragma once
-// =============================================================================
-// PaginaDashboard — visão geral: saúde, métricas principais e gráficos.
-// Todos os números vêm do pacote (calcularMetricas do núcleo); os gráficos
-// usam as amostras guardadas no Historico da GUI.
-// =============================================================================
+
 #include <vector>
 
 #include "gui/paginas/Pagina.hpp"
@@ -12,34 +8,39 @@ class CartaoMetrica;
 class GraficoBarras;
 class GraficoLinha;
 class GraficoRosca;
-class QGridLayout;
+class ListaDeNumeros;
+class QFrame;
 class QLabel;
+class QPushButton;
 
 class PaginaDashboard : public Pagina {
     Q_OBJECT
 public:
+    enum Indicador { OCUPACAO, CONCLUIDOS, THROUGHPUT, ESPERA };
+    enum OutroNumero { RECEBIDOS, REJEITADOS, NA_DLQ, RETORNO, PICO_DA_FILA, PAGINAS, UTILIZACAO, WORKERS, IMPRESSORAS };
+
     explicit PaginaDashboard(PonteNucleo& ponte, QWidget* pai = nullptr);
-    const CartaoMetrica* cartao(int indice) const { return cartoes[static_cast<size_t>(indice)]; }  // autoteste
-    QString textoDaSaude() const;                                                                  // autoteste
+    QString valor(Indicador indicador) const;
+    QString valor(OutroNumero numero) const;
+    QString textoDaSaude() const;
+    bool graficosVisiveis() const;
+    void mostrarMaisGraficos(bool mostrar);
 
 protected:
-    void atualizar(const PacoteDeEstado& pacote, const Historico& historico) override;
-    void resizeEvent(QResizeEvent* evento) override;
+    void atualizar(const PacoteDeEstado& pacote) override;
 
 private:
-    void reorganizar();
-
-    QLabel* pontoDaSaude;
     QLabel* textoSaude;
-    QLabel* detalheDaSaude;
-    std::vector<CartaoMetrica*> cartoes;
-    GraficoLinha* graficoConcluidos;
-    GraficoLinha* graficoThroughput;
+    QLabel* motivoDaSaude;
+    std::vector<CartaoMetrica*> indicadores;
+    ListaDeNumeros* outrosNumeros;
+    QWidget* graficos;
+    QFrame* avisoSemTrabalhos;
     GraficoLinha* graficoFila;
+    GraficoLinha* graficoConcluidos;
+    QPushButton* botaoMaisGraficos;
+    QWidget* maisGraficos;
+    GraficoLinha* graficoThroughput;
     GraficoRosca* graficoEstados;
     GraficoBarras* graficoUtilizacao;
-    QGridLayout* gradeDeCartoes;
-    QGridLayout* gradeDeGraficos;
-    int colunasDeCartoes = 0;
-    int colunasDeGraficos = 0;
 };

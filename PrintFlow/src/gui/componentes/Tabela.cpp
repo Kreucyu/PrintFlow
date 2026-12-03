@@ -1,5 +1,7 @@
 #include "gui/componentes/Tabela.hpp"
 
+#include <numeric>
+
 #include <QEvent>
 #include <QFont>
 #include <QHeaderView>
@@ -27,9 +29,10 @@ Celula celulaNumero(double valor, const QString& textoFormatado, const QColor& c
     return celula;
 }
 
-// =============================================================================
-// ModeloTabela
-// =============================================================================
+Celula celulaInteiro(long long valor, const QColor& cor) {
+    return celulaNumero(static_cast<double>(valor), QString::number(valor), cor);
+}
+
 ModeloTabela::ModeloTabela(const QStringList& c, QObject* pai) : QAbstractTableModel(pai), cabecalhos(c) {}
 
 void ModeloTabela::atualizar(std::vector<LinhaDaTabela> novas) {
@@ -37,11 +40,9 @@ void ModeloTabela::atualizar(std::vector<LinhaDaTabela> novas) {
     for (size_t i = 0; mesmasLinhas && i < novas.size(); i++) mesmasLinhas = novas[i].chave == linhas[i].chave;
 
     if (mesmasLinhas) {
-        // Mesmas linhas, valores novos: avisa que os dados mudaram (a seleção é mantida).
         linhas = std::move(novas);
         if (!linhas.empty()) emit dataChanged(index(0, 0), index(rowCount() - 1, columnCount() - 1));
     } else {
-        // Linhas entraram ou saíram: recomeça o modelo (a Tabela restaura a seleção).
         beginResetModel();
         linhas = std::move(novas);
         endResetModel();
@@ -72,7 +73,7 @@ QVariant ModeloTabela::data(const QModelIndex& indice, int papel) const {
         case Qt::DisplayRole:
         case Qt::ToolTipRole:
             return celula.texto;
-        case Qt::UserRole:  // usado para ordenar
+        case Qt::UserRole:
             return celula.ordenacao.isValid() ? celula.ordenacao : QVariant(celula.texto);
         case Qt::ForegroundRole:
             return celula.cor.isValid() ? QVariant(celula.cor) : QVariant();
@@ -94,7 +95,6 @@ QVariant ModeloTabela::headerData(int secao, Qt::Orientation orientacao, int pap
     if (orientacao != Qt::Horizontal || secao >= cabecalhos.size()) return {};
     if (papel == Qt::DisplayRole) return cabecalhos[secao];
     if (papel == Qt::TextAlignmentRole) {
-        // O cabeçalho segue o alinhamento do conteúdo (números à direita, textos à esquerda).
         Qt::Alignment alinhamento = Qt::AlignLeft | Qt::AlignVCenter;
         if (!linhas.empty() && secao < static_cast<int>(linhas.front().celulas.size())) {
             alinhamento = linhas.front().celulas[static_cast<size_t>(secao)].alinhamento;
@@ -104,9 +104,6 @@ QVariant ModeloTabela::headerData(int secao, Qt::Orientation orientacao, int pap
     return {};
 }
 
-// =============================================================================
-// FiltroDaTabela
-// =============================================================================
 void FiltroDaTabela::definirPredicado(std::function<bool(const LinhaDaTabela&)> novo) {
     predicado = std::move(novo);
     invalidate();
@@ -118,9 +115,6 @@ bool FiltroDaTabela::filterAcceptsRow(int linhaDeOrigem, const QModelIndex&) con
     return predicado(modelo->linha(linhaDeOrigem));
 }
 
-// =============================================================================
-// Tabela
-// =============================================================================
 Tabela::Tabela(const QStringList& cabecalhos, QWidget* pai) : QWidget(pai) {
     modelo = new ModeloTabela(cabecalhos, this);
     filtro = new FiltroDaTabela(this);
@@ -160,12 +154,10 @@ Tabela::Tabela(const QStringList& cabecalhos, QWidget* pai) : QWidget(pai) {
 }
 
 void Tabela::atualizar(std::vector<LinhaDaTabela> linhas) {
-    // Guarda a seleção e a rolagem: o usuário não deve "perder o lugar"
-    // só porque chegou uma foto nova.
     const QString selecionada = chaveSelecionada();
     const int rolagem = tabela->verticalScrollBar()->value();
     {
-        const QSignalBlocker bloqueio(tabela->selectionModel());  // evita avisos falsos de "seleção mudou"
+        const QSignalBlocker bloqueio(tabela->selectionModel());
         modelo->atualizar(std::move(linhas));
         if (!selecionada.isEmpty()) selecionar(selecionada);
     }
@@ -188,20 +180,29 @@ void Tabela::reaplicarFiltro() {
 
 void Tabela::permitirOrdenacao(bool permitir) {
     tabela->setSortingEnabled(permitir);
-    if (permitir) tabela->sortByColumn(-1, Qt::AscendingOrder);  // começa na ordem do núcleo
+    if (permitir) tabela->sortByColumn(-1, Qt::AscendingOrder);
 }
 
 void Tabela::definirMensagemVazia(const QString& mensagem) {
     mensagemVazia->setText(mensagem);
 }
 
-void Tabela::definirLarguraDaColuna(int coluna, int largura) {
-    tabela->setColumnWidth(coluna, largura);
+void Tabela::definirColunas(const std::vector<int>& larguras, int colunaElastica) {
+    for (size_t i = 0; i < larguras.size(); i++) tabela->setColumnWidth(static_cast<int>(i), larguras[i]);
+    tabela->horizontalHeader()->setStretchLastSection(false);
+    elastica = colunaElastica;
+    larguraElastica = larguras[static_cast<size_t>(colunaElastica)];
+    larguraTotal = std::accumulate(larguras.begin(), larguras.end(), 0);
+    ajustarColunaElastica();
 }
 
-void Tabela::definirColunaElastica(int coluna) {
-    tabela->horizontalHeader()->setStretchLastSection(false);
-    tabela->horizontalHeader()->setSectionResizeMode(coluna, QHeaderView::Stretch);
+void Tabela::ajustarColunaElastica() {
+    if (elastica < 0) return;
+    const bool cabe = tabela->viewport()->width() >= larguraTotal;
+    const auto modo = cabe ? QHeaderView::Stretch : QHeaderView::Interactive;
+    if (tabela->horizontalHeader()->sectionResizeMode(elastica) == modo) return;
+    tabela->horizontalHeader()->setSectionResizeMode(elastica, modo);
+    if (!cabe) tabela->setColumnWidth(elastica, larguraElastica);
 }
 
 QString Tabela::chaveSelecionada() const {
@@ -231,6 +232,7 @@ int Tabela::quantidadeDeLinhas() const {
 bool Tabela::eventFilter(QObject* objeto, QEvent* evento) {
     if (objeto == tabela->viewport() && evento->type() == QEvent::Resize) {
         mensagemVazia->setGeometry(tabela->viewport()->rect());
+        ajustarColunaElastica();
     }
     return QWidget::eventFilter(objeto, evento);
 }

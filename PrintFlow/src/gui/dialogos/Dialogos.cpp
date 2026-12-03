@@ -14,14 +14,12 @@
 #include <QVBoxLayout>
 
 #include "gui/FormatoGui.hpp"
+#include "gui/Tema.hpp"
 #include "interface/LeituraDeNumeros.hpp"
 #include "nucleo/Validacao.hpp"
 
 namespace dialogos {
-
 namespace {
-
-// Esqueleto comum: título, formulário e botões OK/Cancelar.
 struct Esqueleto {
     QDialog dialogo;
     QFormLayout* formulario;
@@ -49,7 +47,7 @@ struct Esqueleto {
         formulario->setVerticalSpacing(8);
         layout->addLayout(formulario);
         erro = new QLabel(&dialogo);
-        erro->setStyleSheet("color: #f2495c; background: transparent;");
+        tema::colorirTexto(erro, tema::VERMELHO);
         erro->setWordWrap(true);
         erro->hide();
         layout->addWidget(erro);
@@ -80,8 +78,7 @@ QSpinBox* campoInteiro(int minimo, int maximo, int valor) {
     campo->setValue(valor);
     return campo;
 }
-
-}  // namespace
+}
 
 bool novaImpressora(QWidget* pai, const PacoteDeEstado& pacote, DadosDaImpressora& dados) {
     Esqueleto e(pai, "Adicionar impressora",
@@ -133,9 +130,9 @@ QString lerPedidos(const QString& texto, std::vector<PedidoDeImpressao>& pedidos
         PedidoDeImpressao pedido;
         const bool formatoCerto =
             (partes.size() == 2 || partes.size() == 3) &&
-            lerInteiroEstrito(partes[1].toStdString(), pedido.paginas) &&
+            lerNumero(partes[1].toStdString(), pedido.paginas) &&
             (partes.size() == 2 ||
-             lerRealEstrito(QString(partes[2]).replace(',', '.').toStdString(), pedido.intervaloAntes));
+             lerNumero(QString(partes[2]).replace(',', '.').toStdString(), pedido.intervaloAntes));
         if (!formatoCerto) return "Linha inválida: \"" + linha + "\". Use: arquivo páginas [intervalo]";
         pedido.arquivo = partes[0].toStdString();
         const std::string invalido = validarPedido(pedido);
@@ -194,7 +191,7 @@ bool novaSimulacao(QWidget* pai, Configuracao& config, bool& montarDemonstracao)
                 "A velocidade do relógio fica fixa durante toda a simulação.");
     auto* relogio = campoDecimal(1.0, 5000.0, config.msReaisPorSegundoSimulado, 0, " ms por segundo simulado");
     auto* politica = new QComboBox();
-    politica->addItem("FIFO (checkpoint)", static_cast<int>(PoliticaEscalonamento::FIFO));
+    politica->addItem("FIFO (padrão)", static_cast<int>(PoliticaEscalonamento::FIFO));
     politica->addItem("SJF (experimental)", static_cast<int>(PoliticaEscalonamento::SJF_EXPERIMENTAL));
     politica->setCurrentIndex(config.politica == PoliticaEscalonamento::FIFO ? 0 : 1);
     auto* capacidade = campoInteiro(1, limites::CAPACIDADE_MAXIMA, config.capacidadeDoSpool);
@@ -245,5 +242,4 @@ bool confirmar(QWidget* pai, const QString& titulo, const QString& texto, const 
     QObject::connect(e.botoes, &QDialogButtonBox::accepted, &e.dialogo, &QDialog::accept);
     return e.dialogo.exec() == QDialog::Accepted;
 }
-
-}  // namespace dialogos
+}

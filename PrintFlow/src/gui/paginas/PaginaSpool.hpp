@@ -1,11 +1,5 @@
 #pragma once
-// =============================================================================
-// PaginaSpool — a fila FIFO do spool.
-//
-// Mostra a fila NA ORDEM DO NÚCLEO (a tabela não deixa reordenar), a faixa
-// visual "sai primeiro ◀ ... ◀ entra aqui", e os números de ocupação (o
-// semáforo 'vagas'). A GUI não mexe na fila: só observa.
-// =============================================================================
+
 #include <vector>
 
 #include "gui/paginas/Pagina.hpp"
@@ -21,7 +15,7 @@ public:
     Tabela* tabela() const { return lista; }
 
 protected:
-    void atualizar(const PacoteDeEstado& pacote, const Historico& historico) override;
+    void atualizar(const PacoteDeEstado& pacote) override;
 
 private:
     std::vector<CartaoMetrica*> cartoes;

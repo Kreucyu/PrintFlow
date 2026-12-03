@@ -23,14 +23,9 @@ PaginaEventos::PaginaEventos(PonteNucleo& p, QWidget* pai) : Pagina(p, pai) {
                                           CategoriaEvento::FALHA, CategoriaEvento::RECUPERACAO, CategoriaEvento::PROCESSO,
                                           CategoriaEvento::SISTEMA};
     for (CategoriaEvento categoria : categorias) {
-        auto* chip = new QPushButton(nomeDaCategoria(categoria), this);
+        auto* chip = criarBotao(nomeDaCategoria(categoria), "filtro", this);
         chip->setCheckable(true);
         chip->setChecked(true);
-        chip->setCursor(Qt::PointingHandCursor);
-        const QString cor = tema::corDaCategoria(categoria).name();
-        chip->setStyleSheet(QString("QPushButton { border-radius: 13px; padding: 4px 12px; }"
-                                    "QPushButton:checked { background-color: %1; border-color: %1; color: #111217; font-weight: 600; }")
-                                .arg(cor));
         categoriasVisiveis.insert(nomeDaCategoria(categoria));
         connect(chip, &QPushButton::toggled, this, [this, categoria](bool marcado) { mostrarCategoria(categoria, marcado); });
         chips.emplace_back(categoria, chip);
@@ -51,9 +46,7 @@ PaginaEventos::PaginaEventos(PonteNucleo& p, QWidget* pai) : Pagina(p, pai) {
 
     lista = new Tabela({"#", "Horário", "Tempo simulado", "Categoria", "Tipo", "Origem", "Mensagem"}, this);
     lista->definirMensagemVazia("Nenhum evento com esses filtros.");
-    const int larguras[] = {56, 112, 112, 104, 200, 130, 400};
-    for (int i = 0; i < 7; i++) lista->definirLarguraDaColuna(i, larguras[i]);
-    lista->definirColunaElastica(6);  // "Mensagem"
+    lista->definirColunas({56, 112, 112, 104, 200, 130, 400}, 6);
     lista->definirFiltro([this](const LinhaDaTabela& linha) {
         if (categoriasVisiveis.count(linha.celulas[C_CATEGORIA].texto) == 0) return false;
         const QString termo = busca->text().trimmed();
@@ -64,9 +57,7 @@ PaginaEventos::PaginaEventos(PonteNucleo& p, QWidget* pai) : Pagina(p, pai) {
     });
     connect(busca, &QLineEdit::textChanged, this, [this] { aplicarFiltro(); });
 
-    auto* layout = new QVBoxLayout(this);
-    layout->setContentsMargins(20, 18, 20, 20);
-    layout->setSpacing(10);
+    auto* layout = criarLayout();
     layout->addLayout(barra);
     layout->addWidget(contador);
     layout->addWidget(lista, 1);
@@ -93,27 +84,27 @@ void PaginaEventos::aplicarFiltro() {
     contador->setText(texto);
 }
 
-void PaginaEventos::atualizar(const PacoteDeEstado&, const Historico& historico) {
-    const auto& eventos = historico.eventos();
+void PaginaEventos::atualizar(const PacoteDeEstado&) {
+    const auto& eventos = historico->eventos();
     long long ultimaSequencia = eventos.empty() ? 0 : eventos.back().sequencia;
-    if (historico.idSimulacao() == simulacaoMostrada && ultimaSequencia == ultimaSequenciaMostrada) return;  // nada novo
-    simulacaoMostrada = historico.idSimulacao();
+    if (historico->idSimulacao() == simulacaoMostrada && ultimaSequencia == ultimaSequenciaMostrada) return;
+    simulacaoMostrada = historico->idSimulacao();
     ultimaSequenciaMostrada = ultimaSequencia;
     totalDeEventos = eventos.size();
-    perdidos = historico.eventosPerdidos();
-    descartados = historico.eventosDescartados();
+    perdidos = historico->eventosPerdidos();
+    descartados = historico->eventosDescartados();
 
     std::vector<LinhaDaTabela> linhas;
     linhas.reserve(eventos.size());
-    for (auto it = eventos.rbegin(); it != eventos.rend(); ++it) {  // mais recentes primeiro
+    for (auto it = eventos.rbegin(); it != eventos.rend(); ++it) {
         const Evento& e = *it;
         CategoriaEvento categoria = categoriaDoEvento(e.tipo);
         QString hora = e.dataHora.size() >= 19 ? qtexto(e.dataHora.substr(11, 12)) : qtexto(e.dataHora);
         linhas.push_back({QString::number(e.sequencia),
-                          {celulaNumero(static_cast<double>(e.sequencia), QString::number(e.sequencia), tema::TEXTO_FRACO),
+                          {celulaInteiro(e.sequencia, tema::TEXTO_FRACO),
                            celulaTexto(hora, tema::TEXTO_FRACO),
                            celulaNumero(e.tempoSimulado, qinstante(e.tempoSimulado)),
-                           celulaTexto(nomeDaCategoria(categoria), tema::corDaCategoria(categoria), true),
+                           celulaTexto(nomeDaCategoria(categoria), tema::corDaCategoria(categoria)),
                            celulaTexto(nomeDoTipo(e.tipo)),
                            celulaTexto(qtexto(e.origem)),
                            celulaTexto(qtexto(e.mensagem))}});

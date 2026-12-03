@@ -1,9 +1,5 @@
 #pragma once
-// =============================================================================
-// PainelDetalhes — painel lateral "detalhes do item selecionado":
-// cabeçalho (nome + estado colorido), lista de campos, área extra (ex.: gráfico)
-// e os eventos recentes relacionados ao item.
-// =============================================================================
+
 #include <utility>
 #include <vector>
 
@@ -20,7 +16,7 @@ class QVBoxLayout;
 class PainelDetalhes : public QFrame {
     Q_OBJECT
 public:
-    explicit PainelDetalhes(const QString& mensagemQuandoVazio, QWidget* pai = nullptr);
+    explicit PainelDetalhes(QWidget* pai = nullptr);
 
     void mostrarVazio();
     void definirCabecalho(const QString& titulo, const QString& estado, const QColor& corDoEstado);
@@ -29,7 +25,6 @@ public:
     QVBoxLayout* areaExtra() const { return extra; }
 
 private:
-    QLabel* mensagemVazio;
     QWidget* conteudo;
     QLabel* titulo;
     QLabel* estado;

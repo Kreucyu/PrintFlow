@@ -1,25 +1,14 @@
-// =============================================================================
-// main.cpp — ponto de entrada do PrintFlow.
-//
-//   printflow                     modo interativo (terminal)
-//   printflow --testes            executa todos os cenários (código de saída = nº de falhas)
-//   printflow --cenario 7         executa um cenário
-//   printflow --ajuda             lista todas as opções
-//
-// Códigos de saída: 0 = ok · 2 = opção ou valor inválido · 3 = não foi possível
-// iniciar (ex.: log ou arquivo do Prometheus inacessível). Com --testes, é o
-// número de cenários que falharam; com --cenario, 1 = o cenário falhou.
-// =============================================================================
 #include <exception>
 #include <iostream>
-#include <limits>
+#include <optional>
+#include <stdexcept>
 #include <string>
+#include <vector>
 
 #include "interface/InterfaceTerminal.hpp"
 #include "interface/LeituraDeNumeros.hpp"
 #include "interface/Painel.hpp"
 #include "nucleo/Configuracao.hpp"
-#include "nucleo/Validacao.hpp"
 #include "testes/Cenarios.hpp"
 
 #ifdef _WIN32
@@ -37,19 +26,15 @@
 #endif
 
 namespace {
-
-// Ajustes que só existem no Windows. Nada disso afeta a lógica do sistema.
 void prepararPlataforma() {
 #ifdef _WIN32
-    SetConsoleOutputCP(CP_UTF8);  // acentos e desenhos (─ █ ●) aparecem corretamente
+    SetConsoleOutputCP(CP_UTF8);
     SetConsoleCP(CP_UTF8);
     HANDLE saida = GetStdHandle(STD_OUTPUT_HANDLE);
     DWORD modo = 0;
     if (GetConsoleMode(saida, &modo)) {
-        SetConsoleMode(saida, modo | ENABLE_VIRTUAL_TERMINAL_PROCESSING);  // cores ANSI
+        SetConsoleMode(saida, modo | ENABLE_VIRTUAL_TERMINAL_PROCESSING);
     }
-    // Por padrão o Windows acorda threads com resolução de ~15,6 ms. Pedimos 1 ms
-    // para que o relógio acelerado da simulação fique mais preciso.
     timeBeginPeriod(1);
 #endif
 }
@@ -90,128 +75,79 @@ Códigos de saída: 0 = ok, 2 = opção ou valor inválido, 3 = não foi possív
 )";
 }
 
-// Lê o valor de uma opção; avisa e devolve false se estiver faltando.
-bool lerTexto(int argc, char* argv[], int& i, std::string& destino) {
-    if (i + 1 >= argc) {
-        std::cerr << "faltou o valor de " << argv[i] << '\n';
-        return false;
-    }
-    destino = argv[++i];
-    return true;
+struct Opcoes {
+    Configuracao config;
+    bool mostrarAjuda = false;
+    bool rodarTestes = false;
+    std::optional<int> cenario;
+};
+
+template <typename Numero>
+Numero converter(const std::string& opcao, const std::string& texto) {
+    Numero valor{};
+    if (!lerNumero(texto, valor)) throw std::invalid_argument("valor inválido para " + opcao + ": '" + texto + "'");
+    return valor;
 }
 
-// As duas funções abaixo avisam e devolvem false se o valor não for um número
-// do tipo pedido ou estiver fora da faixa. 'destino' só muda se estiver tudo certo.
-bool lerReal(int argc, char* argv[], int& i, double minimo, double maximo, double& destino) {
-    const std::string opcao = argv[i];
-    std::string texto;
-    if (!lerTexto(argc, argv, i, texto)) return false;
-    double lido = 0.0;
-    if (!lerRealEstrito(texto, lido)) {
-        std::cerr << "valor inválido para " << opcao << ": '" << texto << "'; use um número de "
-                  << textoDoNumero(minimo) << " a " << textoDoNumero(maximo) << '\n';
-        return false;
+Opcoes lerOpcoes(const std::vector<std::string>& argumentos) {
+    Opcoes opcoes;
+    Configuracao& config = opcoes.config;
+
+    for (size_t i = 0; i < argumentos.size(); i++) {
+        const std::string& opcao = argumentos[i];
+        const auto texto = [&] {
+            if (i + 1 == argumentos.size()) throw std::invalid_argument("faltou o valor de " + opcao);
+            return argumentos[++i];
+        };
+        const auto inteiro = [&] { return converter<int>(opcao, texto()); };
+        const auto real = [&] { return converter<double>(opcao, texto()); };
+
+        if (opcao == "--ajuda" || opcao == "-h" || opcao == "--help") opcoes.mostrarAjuda = true;
+        else if (opcao == "--testes") opcoes.rodarTestes = true;
+        else if (opcao == "--cenario") opcoes.cenario = inteiro();
+        else if (opcao == "--ms-por-segundo") config.msReaisPorSegundoSimulado = real();
+        else if (opcao == "--capacidade") config.capacidadeDoSpool = inteiro();
+        else if (opcao == "--espera-vaga") config.esperaMaximaPorVaga = real();
+        else if (opcao == "--limite-falhas") config.limiteDeFalhas = inteiro();
+        else if (opcao == "--heartbeat") config.intervaloHeartbeat = real();
+        else if (opcao == "--degradado") config.limiteDegradado = real();
+        else if (opcao == "--timeout") config.timeoutOffline = real();
+        else if (opcao == "--sjf") config.politica = PoliticaEscalonamento::SJF_EXPERIMENTAL;
+        else if (opcao == "--log") config.arquivoDeLog = texto();
+        else if (opcao == "--prometheus") config.arquivoPrometheus = texto();
+        else if (opcao == "--sem-monitoramento") config.monitoramentoAtivo = false;
+        else if (opcao == "--sem-cores") painel::ativarCores(false);
+        else throw std::invalid_argument("opção desconhecida: " + opcao + " (use --ajuda)");
     }
-    const std::string erro = validarReal(opcao, lido, minimo, maximo);
-    if (!erro.empty()) {
-        std::cerr << "valor inválido para " << erro << '\n';
-        return false;
-    }
-    destino = lido;
-    return true;
+    return opcoes;
 }
 
-bool lerInteiro(int argc, char* argv[], int& i, int minimo, int maximo, int& destino) {
-    const std::string opcao = argv[i];
-    std::string texto;
-    if (!lerTexto(argc, argv, i, texto)) return false;
-    int lido = 0;
-    if (!lerInteiroEstrito(texto, lido)) {
-        std::cerr << "valor inválido para " << opcao << ": '" << texto << "'; use um inteiro de " << minimo
-                  << " a " << maximo << '\n';
-        return false;
+int executar(const Opcoes& opcoes) {
+    if (opcoes.mostrarAjuda) {
+        mostrarOpcoes();
+        return 0;
     }
-    const std::string erro = validarInteiro(opcao, lido, minimo, maximo);
-    if (!erro.empty()) {
-        std::cerr << "valor inválido para " << erro << '\n';
-        return false;
-    }
-    destino = lido;
-    return true;
-}
+    if (opcoes.rodarTestes) return cenarios::executarTodos();
+    if (opcoes.cenario) return cenarios::executar(*opcoes.cenario) ? 0 : 1;
 
-}  // namespace
+    InterfaceTerminal terminal(opcoes.config);
+    terminal.executar();
+    return 0;
+}
+}
 
 int main(int argc, char* argv[]) {
     prepararPlataforma();
-
-    Configuracao config;
-    bool rodarTestes = false;
-    int cenario = 0;
-
-    const int MAIOR_INTEIRO = std::numeric_limits<int>::max();
-    for (int i = 1; i < argc; i++) {
-        std::string opcao = argv[i];
-        bool ok = true;
-        if (opcao == "--ajuda" || opcao == "-h" || opcao == "--help") {
-            mostrarOpcoes();
-            restaurarPlataforma();
-            return 0;
-        } else if (opcao == "--testes") {
-            rodarTestes = true;
-        } else if (opcao == "--cenario") {
-            ok = lerInteiro(argc, argv, i, 1, MAIOR_INTEIRO, cenario);
-        } else if (opcao == "--ms-por-segundo") {
-            ok = lerReal(argc, argv, i, limites::RELOGIO_MINIMO, limites::RELOGIO_MAXIMO,
-                         config.msReaisPorSegundoSimulado);
-        } else if (opcao == "--capacidade") {
-            ok = lerInteiro(argc, argv, i, 1, limites::CAPACIDADE_MAXIMA, config.capacidadeDoSpool);
-        } else if (opcao == "--espera-vaga") {
-            ok = lerReal(argc, argv, i, 0.0, limites::DURACAO_MAXIMA, config.esperaMaximaPorVaga);
-        } else if (opcao == "--limite-falhas") {
-            // 0 ou negativo = sem limite (contrato de Configuracao.hpp).
-            ok = lerInteiro(argc, argv, i, std::numeric_limits<int>::min(), MAIOR_INTEIRO, config.limiteDeFalhas);
-        } else if (opcao == "--heartbeat") {
-            ok = lerReal(argc, argv, i, limites::DURACAO_MINIMA, limites::DURACAO_MAXIMA, config.intervaloHeartbeat);
-        } else if (opcao == "--degradado") {
-            ok = lerReal(argc, argv, i, limites::DURACAO_MINIMA, limites::DURACAO_MAXIMA, config.limiteDegradado);
-        } else if (opcao == "--timeout") {
-            ok = lerReal(argc, argv, i, limites::DURACAO_MINIMA, limites::DURACAO_MAXIMA, config.timeoutOffline);
-        } else if (opcao == "--sjf") {
-            config.politica = PoliticaEscalonamento::SJF_EXPERIMENTAL;
-        } else if (opcao == "--log") {
-            ok = lerTexto(argc, argv, i, config.arquivoDeLog);
-        } else if (opcao == "--prometheus") {
-            ok = lerTexto(argc, argv, i, config.arquivoPrometheus);
-        } else if (opcao == "--sem-monitoramento") {
-            config.monitoramentoAtivo = false;
-        } else if (opcao == "--sem-cores") {
-            painel::ativarCores(false);
-        } else {
-            std::cerr << "opção desconhecida: " << opcao << " (use --ajuda)\n";
-            ok = false;
-        }
-        if (!ok) {
-            restaurarPlataforma();
-            return 2;
-        }
-    }
-
     int codigoDeSaida = 0;
-    if (rodarTestes) {
-        codigoDeSaida = cenarios::executarTodos();
-    } else if (cenario != 0) {
-        codigoDeSaida = cenarios::executar(cenario) ? 0 : 1;
-    } else {
-        try {
-            InterfaceTerminal terminal(config);
-            if (!terminal.executar()) codigoDeSaida = 3;
-        } catch (const std::exception& e) {  // ex.: o SO não conseguiu criar uma thread
-            std::cerr << "erro ao executar o PrintFlow: " << e.what() << '\n';
-            codigoDeSaida = 3;
-        }
+    try {
+        codigoDeSaida = executar(lerOpcoes({argv + 1, argv + argc}));
+    } catch (const std::invalid_argument& e) {
+        std::cerr << e.what() << '\n';
+        codigoDeSaida = 2;
+    } catch (const std::exception& e) {
+        std::cerr << "erro ao executar o PrintFlow: " << e.what() << '\n';
+        codigoDeSaida = 3;
     }
-
     restaurarPlataforma();
     return codigoDeSaida;
 }

@@ -7,12 +7,10 @@
 #include "nucleo/Formatacao.hpp"
 
 namespace painel {
-
 namespace {
-
 bool coresLigadas = true;
 std::mutex mutexSaida;
-const size_t LARGURA = 96;  // largura do painel, em caracteres
+const size_t LARGURA = 96;
 
 std::string repetir(const std::string& pedaco, size_t vezes) {
     std::string resultado;
@@ -20,11 +18,38 @@ std::string repetir(const std::string& pedaco, size_t vezes) {
     return resultado;
 }
 
-// "Rótulo ......... valor" com largura fixa.
+size_t larguraVisivel(const std::string& texto) {
+    size_t largura = 0;
+    for (size_t i = 0; i < texto.size(); i++) {
+        unsigned char c = static_cast<unsigned char>(texto[i]);
+        if (c == 0x1b) {
+            while (i < texto.size() && texto[i] != 'm') i++;
+            continue;
+        }
+        if ((c & 0xC0) != 0x80) largura++;
+    }
+    return largura;
+}
+
+std::string barra(double fracao, int largura) {
+    fracao = std::max(0.0, std::min(1.0, fracao));
+    int cheios = static_cast<int>(fracao * largura + 0.5);
+    return cor(cores::CIANO, repetir("█", static_cast<size_t>(cheios))) +
+           cor(cores::CINZA, repetir("░", static_cast<size_t>(largura - cheios)));
+}
+
 std::string chaveValor(const std::string& rotulo, const std::string& valor, size_t largura) {
     size_t usados = larguraVisivel(rotulo) + larguraVisivel(valor) + 2;
     std::string pontos = usados < largura ? std::string(largura - usados, '.') : "";
     return rotulo + " " + cor(cores::CINZA, pontos) + " " + valor;
+}
+
+std::string chaveValor(const std::string& rotulo, long long valor, size_t largura) {
+    return chaveValor(rotulo, std::to_string(valor), largura);
+}
+
+void avisar(std::ostream& saida, const std::string& texto) {
+    saida << cor(cores::CINZA, "   " + texto) << '\n';
 }
 
 std::string porcentagem(double fracao) {
@@ -49,75 +74,6 @@ const char* corDaImpressora(EstadoImpressora estado) {
         case EstadoImpressora::ENCERRANDO: return cores::AMARELO;
     }
     return cores::RESET;
-}
-
-}  // namespace
-
-// =============================================================================
-// Cores e texto
-// =============================================================================
-void ativarCores(bool ativas) { coresLigadas = ativas; }
-
-std::string cor(const char* codigo, const std::string& texto) {
-    if (!coresLigadas) return texto;
-    return std::string(codigo) + texto + cores::RESET;
-}
-
-size_t larguraVisivel(const std::string& texto) {
-    size_t largura = 0;
-    for (size_t i = 0; i < texto.size(); i++) {
-        unsigned char c = static_cast<unsigned char>(texto[i]);
-        if (c == 0x1b) {  // sequência de cor ANSI: não ocupa espaço na tela
-            while (i < texto.size() && texto[i] != 'm') i++;
-            continue;
-        }
-        if ((c & 0xC0) != 0x80) largura++;  // conta só o 1º byte de cada caractere UTF-8
-    }
-    return largura;
-}
-
-std::string ajustar(const std::string& texto, size_t largura, bool alinharADireita) {
-    size_t atual = larguraVisivel(texto);
-    if (atual <= largura) {
-        std::string espacos(largura - atual, ' ');
-        return alinharADireita ? espacos + texto : texto + espacos;
-    }
-    if (largura == 0) return "";
-    // Corta (sem quebrar sequências de cor nem caracteres UTF-8) e põe "…".
-    std::string resultado;
-    size_t contados = 0;
-    bool temCor = false;
-    for (size_t i = 0; i < texto.size(); i++) {
-        unsigned char c = static_cast<unsigned char>(texto[i]);
-        if (c == 0x1b) {
-            size_t fim = texto.find('m', i);
-            if (fim == std::string::npos) break;
-            resultado += texto.substr(i, fim - i + 1);
-            temCor = true;
-            i = fim;
-            continue;
-        }
-        if ((c & 0xC0) != 0x80) {
-            if (contados + 1 >= largura) break;
-            contados++;
-        }
-        resultado += static_cast<char>(c);
-    }
-    resultado += "…";
-    if (temCor && coresLigadas) resultado += cores::RESET;
-    return resultado;
-}
-
-std::string barra(double fracao, int largura) {
-    fracao = std::max(0.0, std::min(1.0, fracao));
-    int cheios = static_cast<int>(fracao * largura + 0.5);
-    return cor(cores::CIANO, repetir("█", static_cast<size_t>(cheios))) +
-           cor(cores::CINZA, repetir("░", static_cast<size_t>(largura - cheios)));
-}
-
-void imprimirLinha(const std::string& linha) {
-    std::lock_guard<std::mutex> trava(mutexSaida);
-    std::cout << linha << '\n' << std::flush;
 }
 
 const char* corDoEvento(TipoEvento tipo) {
@@ -158,6 +114,51 @@ const char* corDoEvento(TipoEvento tipo) {
     }
     return cores::RESET;
 }
+}
+
+void ativarCores(bool ativas) { coresLigadas = ativas; }
+
+std::string cor(const char* codigo, const std::string& texto) {
+    if (!coresLigadas) return texto;
+    return std::string(codigo) + texto + cores::RESET;
+}
+
+std::string ajustar(const std::string& texto, size_t largura, bool alinharADireita) {
+    size_t atual = larguraVisivel(texto);
+    if (atual <= largura) {
+        std::string espacos(largura - atual, ' ');
+        return alinharADireita ? espacos + texto : texto + espacos;
+    }
+    if (largura == 0) return "";
+
+    std::string resultado;
+    size_t contados = 0;
+    bool temCor = false;
+    for (size_t i = 0; i < texto.size(); i++) {
+        unsigned char c = static_cast<unsigned char>(texto[i]);
+        if (c == 0x1b) {
+            size_t fim = texto.find('m', i);
+            if (fim == std::string::npos) break;
+            resultado += texto.substr(i, fim - i + 1);
+            temCor = true;
+            i = fim;
+            continue;
+        }
+        if ((c & 0xC0) != 0x80) {
+            if (contados + 1 >= largura) break;
+            contados++;
+        }
+        resultado += static_cast<char>(c);
+    }
+    resultado += "…";
+    if (temCor && coresLigadas) resultado += cores::RESET;
+    return resultado;
+}
+
+void imprimirLinha(const std::string& linha) {
+    std::lock_guard<std::mutex> trava(mutexSaida);
+    std::cout << linha << '\n' << std::flush;
+}
 
 std::string formatarEvento(const Evento& evento) {
     std::string hora = evento.dataHora.size() >= 19 ? evento.dataHora.substr(11, 8) : evento.dataHora;
@@ -166,9 +167,6 @@ std::string formatarEvento(const Evento& evento) {
            ajustar(evento.origem, 16) + " " + evento.mensagem;
 }
 
-// =============================================================================
-// Seções
-// =============================================================================
 void limparTela(std::ostream& saida) {
     if (coresLigadas) saida << "\x1b[2J\x1b[H";
     else saida << std::string(3, '\n');
@@ -180,7 +178,6 @@ void titulo(std::ostream& saida, const std::string& texto) {
 }
 
 void desenharPainel(std::ostream& saida, const FotoSistema& foto, const Metricas& m) {
-    // ----- Cabeçalho -----------------------------------------------------------
     std::string esquerda = " PRINTFLOW · painel de monitoramento";
     std::string direita = "t = " + decimal(foto.agora) + " s simulados · 1 s = " +
                           decimal(foto.msReaisPorSegundo, 0) + " ms · " + nomeDaPolitica(foto.politica) + " ";
@@ -190,7 +187,6 @@ void desenharPainel(std::ostream& saida, const FotoSistema& foto, const Metricas
           << direita << cor(cores::AZUL, "│") << '\n';
     saida << cor(cores::AZUL, "╰" + repetir("─", interno) + "╯") << '\n';
 
-    // ----- Saúde geral (a regra fica em calcularMetricas) --------------------------
     std::string saude;
     if (m.saude == SaudeGeral::OFFLINE) {
         saude = cor(cores::VERMELHO, "● SEM IMPRESSORAS UTILIZÁVEIS") + cor(cores::CINZA, " (trabalhos aguardam na fila)");
@@ -205,26 +201,25 @@ void desenharPainel(std::ostream& saida, const FotoSistema& foto, const Metricas
     if (!foto.monitoramentoAtivo) saida << cor(cores::VERMELHO, "   [MONITORAMENTO DESLIGADO]");
     saida << "\n\n";
 
-    // ----- Três colunas de números ----------------------------------------------
     const size_t coluna = 30;
     std::vector<std::string> trabalhos = {
         cor(cores::NEGRITO, "TRABALHOS"),
-        chaveValor("Recebidos", std::to_string(m.recebidos), coluna),
+        chaveValor("Recebidos", m.recebidos, coluna),
         chaveValor("Concluídos", cor(cores::VERDE, std::to_string(m.concluidos)), coluna),
-        chaveValor("Em impressão", std::to_string(m.emExecucao), coluna),
-        chaveValor("Rejeitados", std::to_string(m.rejeitados), coluna),
+        chaveValor("Em impressão", m.emExecucao, coluna),
+        chaveValor("Rejeitados", m.rejeitados, coluna),
         chaveValor("Na DLQ", m.naDLQ > 0 ? cor(cores::VERMELHO, std::to_string(m.naDLQ)) : "0", coluna),
-        chaveValor("Interrupções", std::to_string(m.interrupcoes), coluna),
+        chaveValor("Interrupções", m.interrupcoes, coluna),
     };
     double ocupacao = m.capacidade > 0 ? static_cast<double>(m.pendentes) / m.capacidade : 0.0;
     std::vector<std::string> spool = {
         cor(cores::NEGRITO, "SPOOL"),
-        chaveValor("Na fila (PRONTO)", std::to_string(m.tamanhoDaFila), coluna),
+        chaveValor("Na fila (PRONTO)", m.tamanhoDaFila, coluna),
         chaveValor("Pendentes", std::to_string(m.pendentes) + "/" + std::to_string(m.capacidade), coluna),
         "Ocupação " + barra(ocupacao, 16) + " " + porcentagem(ocupacao),
-        chaveValor("Pico da fila", std::to_string(m.picoDaFila), coluna),
-        chaveValor("Devolvidos à fila", std::to_string(m.devolvidos), coluna),
-        chaveValor("Reenviados (DLQ)", std::to_string(m.reenviados), coluna),
+        chaveValor("Pico da fila", m.picoDaFila, coluna),
+        chaveValor("Devolvidos à fila", m.devolvidos, coluna),
+        chaveValor("Reenviados (DLQ)", m.reenviados, coluna),
     };
     std::vector<std::string> desempenho = {
         cor(cores::NEGRITO, "DESEMPENHO"),
@@ -232,7 +227,7 @@ void desenharPainel(std::ostream& saida, const FotoSistema& foto, const Metricas
         chaveValor("Retorno médio", segundos(m.tempos.retornoMedio), coluna),
         chaveValor("Tempo total", segundos(m.tempos.tempoTotal), coluna),
         chaveValor("Throughput", decimal(m.throughputPorMinuto) + " trab/min", coluna),
-        chaveValor("Páginas impressas", std::to_string(m.paginasImpressas), coluna),
+        chaveValor("Páginas impressas", m.paginasImpressas, coluna),
         chaveValor("Utilização média", porcentagem(m.utilizacaoMedia), coluna),
     };
     for (size_t i = 0; i < trabalhos.size(); i++) {
@@ -249,7 +244,7 @@ void desenharPainel(std::ostream& saida, const FotoSistema& foto, const Metricas
 void desenharWorkersEImpressoras(std::ostream& saida, const FotoSistema& foto) {
     titulo(saida, "WORKERS E IMPRESSORAS");
     if (foto.workers.empty()) {
-        saida << cor(cores::CINZA, "   (nenhum worker; use add-worker ou add-impressora)") << '\n';
+        avisar(saida, "(nenhum worker; use add-worker ou add-impressora)");
         return;
     }
     for (const FotoWorker& worker : foto.workers) {
@@ -294,7 +289,7 @@ void desenharFila(std::ostream& saida, const FotoSistema& foto, size_t maximo) {
                       " pronto(s) · mais antigo primeiro · ocupação " + std::to_string(spooler.ocupacao) + "/" +
                       std::to_string(spooler.capacidade) + ")");
     if (spooler.fila.empty()) {
-        saida << cor(cores::CINZA, "   (vazia)") << '\n';
+        avisar(saida, "(vazia)");
         return;
     }
     size_t mostrados = std::min(maximo, spooler.fila.size());
@@ -320,7 +315,7 @@ void desenharFila(std::ostream& saida, const FotoSistema& foto, size_t maximo) {
 void desenharProcessos(std::ostream& saida, const FotoSistema& foto) {
     titulo(saida, "PROCESSOS (clientes / produtores)");
     if (foto.processos.empty()) {
-        saida << cor(cores::CINZA, "   (nenhum processo criado)") << '\n';
+        avisar(saida, "(nenhum processo criado)");
         return;
     }
     saida << cor(cores::CINZA, "   id   nome          estado       enviados  rejeitados") << '\n';
@@ -336,7 +331,7 @@ void desenharProcessos(std::ostream& saida, const FotoSistema& foto) {
 void desenharDLQ(std::ostream& saida, const FotoSistema& foto) {
     titulo(saida, "DEAD LETTER QUEUE (trabalhos que falharam demais)");
     if (foto.spooler.dlq.empty()) {
-        saida << cor(cores::CINZA, "   (vazia)") << '\n';
+        avisar(saida, "(vazia)");
         return;
     }
     for (const TrabalhoImpressao& t : foto.spooler.dlq) {
@@ -351,7 +346,7 @@ void desenharDLQ(std::ostream& saida, const FotoSistema& foto) {
 
 void desenharEventos(std::ostream& saida, const std::vector<Evento>& eventos, bool cortarLinhas) {
     if (eventos.empty()) {
-        saida << cor(cores::CINZA, "   (nenhum evento registrado)") << '\n';
+        avisar(saida, "(nenhum evento registrado)");
         return;
     }
     for (const Evento& evento : eventos) {
@@ -365,23 +360,23 @@ void desenharMetricas(std::ostream& saida, const Metricas& m, const FotoSistema&
     const size_t coluna = 44;
     std::vector<std::string> esquerda = {
         cor(cores::NEGRITO, "Contadores"),
-        chaveValor("Trabalhos recebidos", std::to_string(m.recebidos), coluna),
-        chaveValor("Trabalhos concluídos", std::to_string(m.concluidos), coluna),
-        chaveValor("Trabalhos com falha (DLQ)", std::to_string(m.falhos), coluna),
-        chaveValor("Trabalhos rejeitados (backpressure)", std::to_string(m.rejeitados), coluna),
-        chaveValor("Interrupções", std::to_string(m.interrupcoes), coluna),
-        chaveValor("Devoluções à fila (recuperações)", std::to_string(m.devolvidos), coluna),
-        chaveValor("Reenvios da DLQ", std::to_string(m.reenviados), coluna),
-        chaveValor("Quedas de worker (OFFLINE)", std::to_string(m.quedasDeWorker), coluna),
-        chaveValor("Recuperações de worker", std::to_string(m.recuperacoesDeWorker), coluna),
-        chaveValor("Páginas impressas", std::to_string(m.paginasImpressas), coluna),
+        chaveValor("Trabalhos recebidos", m.recebidos, coluna),
+        chaveValor("Trabalhos concluídos", m.concluidos, coluna),
+        chaveValor("Trabalhos com falha (DLQ)", m.falhos, coluna),
+        chaveValor("Trabalhos rejeitados (backpressure)", m.rejeitados, coluna),
+        chaveValor("Interrupções", m.interrupcoes, coluna),
+        chaveValor("Devoluções à fila (recuperações)", m.devolvidos, coluna),
+        chaveValor("Reenvios da DLQ", m.reenviados, coluna),
+        chaveValor("Quedas de worker (OFFLINE)", m.quedasDeWorker, coluna),
+        chaveValor("Recuperações de worker", m.recuperacoesDeWorker, coluna),
+        chaveValor("Páginas impressas", m.paginasImpressas, coluna),
     };
     std::vector<std::string> direita = {
         cor(cores::NEGRITO, "Medidores e desempenho"),
-        chaveValor("Trabalhos pendentes (no spool)", std::to_string(m.pendentes), coluna),
-        chaveValor("Trabalhos em execução", std::to_string(m.emExecucao), coluna),
-        chaveValor("Tamanho atual da fila", std::to_string(m.tamanhoDaFila), coluna),
-        chaveValor("Pico da fila", std::to_string(m.picoDaFila), coluna),
+        chaveValor("Trabalhos pendentes (no spool)", m.pendentes, coluna),
+        chaveValor("Trabalhos em execução", m.emExecucao, coluna),
+        chaveValor("Tamanho atual da fila", m.tamanhoDaFila, coluna),
+        chaveValor("Pico da fila", m.picoDaFila, coluna),
         chaveValor("Impressoras ativas / ocupadas", std::to_string(m.impressorasAtivas) + " / " +
                                                         std::to_string(m.impressorasOcupadas), coluna),
         chaveValor("Workers ativos / indisponíveis", std::to_string(m.workersOnline) + " / " +
@@ -406,7 +401,7 @@ void desenharMetricas(std::ostream& saida, const Metricas& m, const FotoSistema&
                   << " interrupção(ões)\n";
         }
     }
-    if (!alguma) saida << cor(cores::CINZA, "   (nenhuma impressora)") << '\n';
+    if (!alguma) avisar(saida, "(nenhuma impressora)");
 }
 
 void desenharTabelaDeTempos(std::ostream& saida, const std::vector<TrabalhoImpressao>& trabalhos,
@@ -426,5 +421,4 @@ void desenharTabelaDeTempos(std::ostream& saida, const std::vector<TrabalhoImpre
           << cor(cores::CINZA, "   (" + std::to_string(resumo.quantidade) + " trabalho(s), segundos simulados)")
           << '\n';
 }
-
-}  // namespace painel
+}

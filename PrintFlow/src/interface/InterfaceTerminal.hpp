@@ -1,12 +1,8 @@
 #pragma once
-// =============================================================================
-// InterfaceTerminal — o terminal interativo (lê comandos e mostra o painel).
-//
-// Separação entre interface e lógica: esta classe só conversa com a classe
-// PrintFlow (o Core) e com o Painel (desenho). Ela não mexe em fila, semáforo
-// ou thread diretamente. Dá para trocar o terminal por uma interface gráfica
-// sem mudar uma linha do núcleo.
-// =============================================================================
+
+#include <cstddef>
+#include <functional>
+#include <iosfwd>
 #include <random>
 #include <string>
 #include <vector>
@@ -17,25 +13,49 @@
 class InterfaceTerminal {
 public:
     explicit InterfaceTerminal(const Configuracao& config);
-    // Laço principal: lê comando, executa, repete. Devolve false se o sistema
-    // não pôde ser iniciado (o motivo é mostrado em std::cerr).
-    bool executar();
+    void executar();
 
 private:
-    // Devolve false quando o usuário pede para sair.
-    bool executarComando(const std::vector<std::string>& partes);
+    using Argumentos = std::vector<std::string>;
+
+    struct Comando {
+        std::vector<std::string> nomes;
+        std::string parametros;
+        std::string descricao;
+        size_t minimoDeArgumentos = 0;
+        std::function<void(const Argumentos&)> acao;
+
+        std::string uso() const { return nomes.front() + " " + parametros; }
+    };
+
+    struct Secao {
+        std::string titulo;
+        std::vector<Comando> comandos;
+    };
+
+    std::vector<Secao> criarSecoes();
+    void executarLinha(const std::string& linha);
 
     void mostrarBoasVindas();
     void mostrarAjuda();
     void mostrarConfiguracao();
+    void mostrarPainel(std::ostream& saida);
+    void mostrarRelatorio();
+    void mostrarRelatorioFinal();
     void monitorarAoVivo(double segundos);
+    void ligarLogAoVivo(bool ligar);
+    void exportarPrometheus(const Argumentos& argumentos);
+
+    void criarProcesso(const std::string& nome, const std::vector<PedidoDeImpressao>& pedidos);
+    void criarCarga(const Argumentos& argumentos);
+    void adicionarImpressora(const Argumentos& argumentos);
+    void removerImpressora(const Argumentos& argumentos);
+    void reenviarTrabalho(const Argumentos& argumentos);
     void montarDemonstracao();
 
-    void comandoProcesso(const std::vector<std::string>& partes);
-    void comandoImprimir(const std::vector<std::string>& partes);
-    void comandoCarga(const std::vector<std::string>& partes);
-    void ligarLogAoVivo(bool ligar);
-
     PrintFlow sistema;
-    std::mt19937 gerador{42};  // semente fixa: o comando "carga" é reproduzível
+    std::mt19937 gerador{42};
+    bool logAoVivo = false;
+    bool sair = false;
+    const std::vector<Secao> secoes;
 };

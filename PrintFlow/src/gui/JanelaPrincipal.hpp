@@ -1,16 +1,5 @@
 #pragma once
-// =============================================================================
-// JanelaPrincipal — a janela da GUI: navegação lateral + barra superior + páginas.
-//
-// Fluxo de dados (sempre na thread da GUI):
-//   PonteNucleo::estadoAtualizado(pacote)
-//       -> Historico::registrar        (amostras para os gráficos)
-//       -> barra superior e menu       (estado da simulação, contadores)
-//       -> página visível::receber     (só a página que está na tela redesenha)
-//
-// Fechar a janela: o fechamento é ADIADO. A ponte encerra o núcleo na thread do
-// Executor (sem travar a tela) e, quando todas as threads terminam, a janela fecha.
-// =============================================================================
+
 #include <vector>
 
 #include <QMainWindow>
@@ -38,10 +27,8 @@ class JanelaPrincipal : public QMainWindow {
 public:
     JanelaPrincipal(PonteNucleo& ponte, QWidget* pai = nullptr);
 
-    // Acesso para o autoteste (as mesmas ações dos botões).
     void irParaPagina(int indice);
     int quantidadeDePaginas() const;
-    QString tituloDaPagina(int indice) const;
     PaginaDashboard* dashboard() const { return paginaDashboard; }
     PaginaImpressoras* impressoras() const { return paginaImpressoras; }
     PaginaWorkers* workers() const { return paginaWorkers; }
@@ -90,7 +77,7 @@ private:
     PaginaTestes* paginaTestes;
 
     QLabel* tituloDaPaginaAtual;
-    QLabel* pilulaDaSimulacao;
+    QLabel* estadoDaSimulacao;
     QLabel* infoDaSimulacao;
     QWidget* indicadorDeComando;
     QProgressBar* barraOcupada;

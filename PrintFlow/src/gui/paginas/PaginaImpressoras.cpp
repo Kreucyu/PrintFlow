@@ -14,77 +14,52 @@
 #include "gui/dialogos/Dialogos.hpp"
 
 PaginaImpressoras::PaginaImpressoras(PonteNucleo& p, QWidget* pai) : Pagina(p, pai) {
-    botaoAdicionar = criarBotao("+  Adicionar impressora", "primario", this);
-    botaoRemover = criarBotao("Remover", "perigo", this);
-    botaoGraciosa = criarBotao("Remover (graciosa)", "", this);
+    botaoAdicionar = criarBotao("Adicionar impressora", "primario", this);
     botaoFalha = criarBotao("Simular falha", "", this);
     botaoReparar = criarBotao("Reparar", "", this);
+    botaoGraciosa = criarBotao("Remover (graciosa)", "", this);
+    botaoRemover = criarBotao("Remover", "perigo", this);
 
-    auto* barra = new QHBoxLayout();
-    barra->setSpacing(8);
-    for (QPushButton* botao : {botaoAdicionar, botaoRemover, botaoGraciosa, botaoFalha, botaoReparar}) barra->addWidget(botao);
+    auto* barra = criarBarra({botaoAdicionar, botaoFalha, botaoReparar, botaoGraciosa, botaoRemover});
     barra->addStretch();
 
     lista = new Tabela({"ID", "Nome", "Worker", "Velocidade", "Estado", "Trabalho atual", "Progresso", "Páginas",
                         "Concluídos", "Interrupções", "Utilização", "Comunicação"},
                        this);
     lista->definirMensagemVazia("Nenhuma impressora. Use \"Adicionar impressora\" ou o botão Demo.");
-    const int larguras[] = {40, 100, 80, 84, 120, 170, 74, 64, 80, 90, 76, 110};
-    for (int i = 0; i < 12; i++) lista->definirLarguraDaColuna(i, larguras[i]);
-    lista->definirColunaElastica(5);  // "Trabalho atual" ocupa o espaço que sobrar
+    lista->definirColunas({40, 96, 80, 80, 108, 160, 72, 64, 80, 90, 76, 110}, 5);
 
-    detalhes = new PainelDetalhes("Selecione uma impressora para ver os detalhes.", this);
+    detalhes = new PainelDetalhes(this);
     graficoDeUtilizacao = new GraficoLinha("Utilização ao longo do tempo", "%", detalhes);
-    graficoDeUtilizacao->setMinimumHeight(170);
     graficoDeUtilizacao->fixarMaximoY(100.0);
     detalhes->areaExtra()->addWidget(graficoDeUtilizacao);
 
-    auto* divisor = new QSplitter(Qt::Horizontal, this);
-    divisor->addWidget(lista);
-    divisor->addWidget(detalhes);
-    divisor->setStretchFactor(0, 3);
-    divisor->setStretchFactor(1, 1);
-    divisor->setSizes({840, 380});
-    divisor->setChildrenCollapsible(false);
+    auto* divisor = criarDivisor(Qt::Horizontal, lista, detalhes);
+    divisor->setSizes({880, 340});
 
-    auto* layout = new QVBoxLayout(this);
-    layout->setContentsMargins(20, 18, 20, 20);
-    layout->setSpacing(10);
+    auto* layout = criarLayout();
     layout->addLayout(barra);
     layout->addWidget(criarTextoFraco(
         "Remover: interrompe na hora; o trabalho volta à fila com as páginas que faltam.   "
         "Graciosa: termina o trabalho atual e depois sai.   "
-        "Simular falha: \"atolamento\"; interrompe e conta como falha (limite da DLQ).", this));
+        "Simular falha: \"atolamento\"; interrompe e conta como falha (limite da DLQ).   "
+        "Selecione uma impressora para ver os detalhes.", this));
     layout->addWidget(divisor, 1);
 
-    // ----- Botões: abrem diálogos/confirmações e chamam as ações ---------------------
     connect(botaoAdicionar, &QPushButton::clicked, this, [this] {
         if (!ultimo) return;
         dialogos::DadosDaImpressora dados;
         dados.nome = QString("Imp-%1").arg(ultimo->metricas.impressorasAtivas + 1);
         if (dialogos::novaImpressora(this, *ultimo, dados)) adicionar(dados.nome, dados.velocidade, dados.idWorker);
     });
-    connect(botaoRemover, &QPushButton::clicked, this, [this] {
-        int id = idSelecionado();
-        if (id > 0 && dialogos::confirmar(this, "Remover impressora",
-                                          QString("Remover a impressora #%1 agora? Se ela estiver imprimindo, o trabalho "
-                                                  "é interrompido e volta para a fila com as páginas que faltam.").arg(id),
-                                          "Remover")) {
-            remover(id, false);
-        }
+    aoClicar(botaoRemover, lista, [this](int id) {
+        const QString pergunta = QString("Remover a impressora #%1 agora? Se ela estiver imprimindo, o trabalho "
+                                         "é interrompido e volta para a fila com as páginas que faltam.").arg(id);
+        if (dialogos::confirmar(this, "Remover impressora", pergunta, "Remover")) remover(id, false);
     });
-    connect(botaoGraciosa, &QPushButton::clicked, this, [this] {
-        int id = idSelecionado();
-        if (id > 0) remover(id, true);
-    });
-    connect(botaoFalha, &QPushButton::clicked, this, [this] {
-        int id = idSelecionado();
-        if (id > 0) simularFalha(id);
-    });
-    connect(botaoReparar, &QPushButton::clicked, this, [this] {
-        int id = idSelecionado();
-        if (id > 0) reparar(id);
-    });
+    aoClicar(botaoGraciosa, lista, [this](int id) { remover(id, true); });
+    aoClicar(botaoFalha, lista, [this](int id) { simularFalha(id); });
+    aoClicar(botaoReparar, lista, [this](int id) { reparar(id); });
     connect(lista, &Tabela::selecaoMudou, this, [this] {
         atualizarBotoes();
         atualizarDetalhes();
@@ -92,9 +67,6 @@ PaginaImpressoras::PaginaImpressoras(PonteNucleo& p, QWidget* pai) : Pagina(p, p
     atualizarBotoes();
 }
 
-// =============================================================================
-// Ações: cada uma vira UM comando na fila do Executor
-// =============================================================================
 int PaginaImpressoras::adicionar(const QString& nome, double velocidade, int idWorker) {
     const std::string nomeDoNucleo = nome.toStdString();
     return pedir(QString("Adicionar impressora %1 (%2 pág/s)").arg(nome, qdecimal(velocidade)),
@@ -106,39 +78,28 @@ int PaginaImpressoras::adicionar(const QString& nome, double velocidade, int idW
 }
 
 int PaginaImpressoras::remover(int idImpressora, bool graciosa) {
-    QString descricao = QString("Remover impressora #%1%2").arg(idImpressora).arg(graciosa ? " (graciosa)" : "");
-    return pedir(descricao, [idImpressora, graciosa](PrintFlow& sistema) {
-        return sistema.removerImpressora(idImpressora, graciosa)
-                   ? ResultadoComando::sucesso(QString("impressora #%1 removida").arg(idImpressora))
-                   : ResultadoComando::falha(QString("impressora #%1 não encontrada").arg(idImpressora));
-    });
+    return pedir(QString("Remover impressora #%1%2").arg(idImpressora).arg(graciosa ? " (graciosa)" : ""),
+                 QString("impressora #%1 removida").arg(idImpressora),
+                 QString("impressora #%1 não encontrada").arg(idImpressora),
+                 [=](PrintFlow& sistema) { return sistema.removerImpressora(idImpressora, graciosa); });
 }
 
 int PaginaImpressoras::simularFalha(int idImpressora) {
-    return pedir(QString("Simular falha na impressora #%1").arg(idImpressora), [idImpressora](PrintFlow& sistema) {
-        return sistema.falharImpressora(idImpressora)
-                   ? ResultadoComando::sucesso(QString("impressora #%1 ficou COM_FALHA").arg(idImpressora))
-                   : ResultadoComando::falha(QString("impressora #%1 não encontrada").arg(idImpressora));
-    });
+    return pedir(QString("Simular falha na impressora #%1").arg(idImpressora),
+                 QString("impressora #%1 ficou COM_FALHA").arg(idImpressora),
+                 QString("impressora #%1 não encontrada").arg(idImpressora),
+                 [=](PrintFlow& sistema) { return sistema.falharImpressora(idImpressora); });
 }
 
 int PaginaImpressoras::reparar(int idImpressora) {
-    return pedir(QString("Reparar impressora #%1").arg(idImpressora), [idImpressora](PrintFlow& sistema) {
-        return sistema.repararImpressora(idImpressora)
-                   ? ResultadoComando::sucesso(QString("impressora #%1 voltou a DISPONIVEL").arg(idImpressora))
-                   : ResultadoComando::falha("a impressora não está COM_FALHA (ou não existe)");
-    });
-}
-
-// =============================================================================
-// Desenho
-// =============================================================================
-int PaginaImpressoras::idSelecionado() const {
-    return lista->chaveSelecionada().toInt();
+    return pedir(QString("Reparar impressora #%1").arg(idImpressora),
+                 QString("impressora #%1 voltou a DISPONIVEL").arg(idImpressora),
+                 "a impressora não está COM_FALHA (ou não existe)",
+                 [=](PrintFlow& sistema) { return sistema.repararImpressora(idImpressora); });
 }
 
 const FotoImpressora* PaginaImpressoras::impressoraSelecionada(const FotoWorker** worker) const {
-    int id = idSelecionado();
+    const int id = lista->chaveSelecionada().toInt();
     if (!ultimo || id <= 0) return nullptr;
     for (const FotoWorker& w : ultimo->foto.workers) {
         for (const FotoImpressora& impressora : w.impressoras) {
@@ -151,8 +112,7 @@ const FotoImpressora* PaginaImpressoras::impressoraSelecionada(const FotoWorker*
     return nullptr;
 }
 
-void PaginaImpressoras::atualizar(const PacoteDeEstado& pacote, const Historico& h) {
-    historico = &h;
+void PaginaImpressoras::atualizar(const PacoteDeEstado& pacote) {
     std::vector<LinhaDaTabela> linhas;
     for (const FotoWorker& worker : pacote.foto.workers) {
         for (const FotoImpressora& i : worker.impressoras) {
@@ -167,17 +127,16 @@ void PaginaImpressoras::atualizar(const PacoteDeEstado& pacote, const Historico&
                 progresso = QString("%1/%2").arg(i.trabalho->paginasImpressas()).arg(i.trabalho->totalPaginas);
             }
             linhas.push_back({QString::number(i.id),
-                              {celulaNumero(i.id, QString::number(i.id)),
+                              {celulaInteiro(i.id),
                                celulaTexto(qtexto(i.nome), QColor(), true),
                                celulaTexto(qtexto(worker.nome), tema::corDoWorker(worker.estado)),
                                celulaNumero(i.velocidade, qdecimal(i.velocidade) + " pág/s"),
-                               celulaTexto(nomeDoEstado(i.estado), tema::corDaImpressora(i.estado), true),
+                               celulaTexto(nomeDoEstado(i.estado), tema::corDaImpressora(i.estado)),
                                celulaTexto(trabalho),
                                celulaNumero(fracao, progresso),
-                               celulaNumero(i.paginasImpressas, QString::number(i.paginasImpressas)),
-                               celulaNumero(i.trabalhosConcluidos, QString::number(i.trabalhosConcluidos)),
-                               celulaNumero(i.interrupcoes, QString::number(i.interrupcoes),
-                                            i.interrupcoes > 0 ? tema::LARANJA : QColor()),
+                               celulaInteiro(i.paginasImpressas),
+                               celulaInteiro(i.trabalhosConcluidos),
+                               celulaInteiro(i.interrupcoes, i.interrupcoes > 0 ? tema::LARANJA : QColor()),
                                celulaNumero(i.utilizacao, qporcento(i.utilizacao)),
                                celulaTexto(i.comunicacaoOk ? "ok" : "sem comunicação",
                                            i.comunicacaoOk ? tema::TEXTO_FRACO : tema::VERMELHO)}});
@@ -227,23 +186,14 @@ void PaginaImpressoras::atualizarDetalhes() {
         {"Comunicação", i->comunicacaoOk ? "ok" : "sem comunicação (worker não responde): páginas não são confirmadas"},
     });
 
-    // Histórico de utilização desta impressora (amostras da GUI).
-    SerieDoGrafico serie{"utilização", tema::AZUL, {}, true};
-    if (historico != nullptr) {
-        if (const auto* pontos = historico->utilizacaoDaImpressora(i->id)) {
-            for (const auto& [tempo, valor] : *pontos) serie.pontos.emplace_back(tempo, valor * 100.0);
-        }
+    SerieDoGrafico serie{"utilização", tema::AZUL, {}};
+    for (const auto& [tempo, valor] : historico->utilizacaoDaImpressora(i->id)) {
+        serie.pontos.emplace_back(tempo, valor * 100.0);
     }
     graficoDeUtilizacao->definirSeries({serie});
 
-    // Eventos desta impressora (os mais recentes primeiro).
-    std::vector<Evento> relacionados;
-    if (historico != nullptr) {
-        const std::string marca = "Impressora " + i->nome;
-        const auto& eventos = historico->eventos();
-        for (auto it = eventos.rbegin(); it != eventos.rend() && relacionados.size() < 40; ++it) {
-            if (it->origem == marca || it->mensagem.find(marca) != std::string::npos) relacionados.push_back(*it);
-        }
-    }
-    detalhes->definirEventos(relacionados);
+    const std::string nome = "Impressora " + i->nome;
+    detalhes->definirEventos(historico->eventosRecentes(40, [&](const Evento& evento) {
+        return evento.origem == nome || evento.mensagem.find(nome) != std::string::npos;
+    }));
 }

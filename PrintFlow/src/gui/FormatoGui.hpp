@@ -1,9 +1,5 @@
 #pragma once
-// =============================================================================
-// FormatoGui — conversões de números/textos do núcleo (std::string) para a GUI
-// (QString). Usa as mesmas funções da CLI (nucleo/Formatacao.hpp), então os
-// números aparecem iguais nas duas interfaces (ex.: 25,0 s).
-// =============================================================================
+
 #include <string>
 
 #include <QString>

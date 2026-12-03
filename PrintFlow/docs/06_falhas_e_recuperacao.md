@@ -4,7 +4,7 @@
 
 | Motivo | Origem | Conta como falha (DLQ)? | Estado da impressora depois |
 |---|---|---|---|
-| `REMOCAO_DA_IMPRESSORA` | `rm-impressora` ou `rm-worker` | **não** (regra do checkpoint) | sai do sistema |
+| `REMOCAO_DA_IMPRESSORA` | `rm-impressora` ou `rm-worker` | **não** (regra da especificação) | sai do sistema |
 | `FALHA_DA_IMPRESSORA` | `falhar-impressora` (atolamento) | sim | `COM_FALHA` até `reparar-impressora` |
 | `FALHA_DO_WORKER` | worker declarado OFFLINE pelo heartbeat | sim | `COM_FALHA` até o worker voltar a ONLINE |
 | `ENCERRAMENTO` | `sair` | não | thread termina |
@@ -13,21 +13,31 @@ Em todos os casos o trabalho **volta para a fila com as páginas que faltam** (o
 passar do limite de falhas). Nenhum trabalho aceito some.
 
 **O primeiro motivo vale.** Se a impressora falha e é removida antes de a thread dela reagir, a interrupção
-continua sendo uma falha e conta para a DLQ. A remoção ou o encerramento não a apaga (cenário 21).
+continua sendo uma falha e conta para a DLQ. A remoção ou o encerramento não a apaga (cenário 20).
 
-## 2. Regra de confirmação de páginas (checkpoint por página)
+## 2. Regra de confirmação de páginas (progresso salvo por página)
 
-Em `Impressora::executar`:
+Em `Impressora::imprimirPaginas`:
 
 ```cpp
-bool interrompida = cv.wait_until(trava, relogio.instanteReal(prazo), [this] {
-    return pedidoDeInterrupcao != MotivoInterrupcao::NENHUM;
-});
-if (interrompida) break;               // página em andamento NÃO conta
-prazo += duracaoDaPagina;
-if (!comunicacaoOk) continue;          // worker sem comunicação: página NÃO conta
-trabalhoAtual->paginasRestantes--;     // só aqui a página passa a existir
+while (trabalhoAtual->paginasRestantes > 0) {
+    const bool interrompida = cv.wait_until(trava, relogio.instanteReal(prazo), [this] {
+        return pedidoDeInterrupcao != MotivoInterrupcao::NENHUM;
+    });
+    if (interrompida) return;
+
+    prazo += duracaoDaPagina;
+    if (comunicacaoOk) {
+        trabalhoAtual->paginasRestantes--;
+        paginasImpressas++;
+        monitor.contarPaginaImpressa();
+    }
+}
 ```
+
+* `if (interrompida) return;`: a página em andamento **não** conta.
+* `if (comunicacaoOk)`: com o worker sem comunicação, a página **não** conta.
+* `paginasRestantes--`: só aqui a página passa a existir.
 
 **Uma página só é confirmada quando o tempo dela termina sem interrupção e com comunicação.**
 
@@ -46,8 +56,8 @@ uma página pode ser impressa fisicamente duas vezes.** O contador de páginas c
 ## 3. Os 7 cenários de falha
 
 ### Cenário 1 — Impressora removida sem trabalho
-`removerImpressora`: tira da lista, pede encerramento, a thread acorda do `cv.wait` (`deveEncerrar`) e
-termina; join; objeto destruído. **Nenhum trabalho é afetado.** Teste: cenário 6.
+`removerImpressora`: tira do worker, pede encerramento, a thread acorda do `cv.wait` (estado ENCERRANDO) e
+termina; join. **Nenhum trabalho é afetado.** Teste: cenário 6.
 
 ### Cenário 2 — Impressora removida durante a impressão
 Interrupção imediata: a página em andamento não conta; o trabalho volta à fila (posição pela ordem de
@@ -74,7 +84,7 @@ o problema antes disso. Teste: cenário 10.
 
 Para sair de OFFLINE, o atraso precisa estar dentro dos **dois** limites. Se `timeoutOffline` for menor que
 `limiteDegradado` (a CLI permite; a GUI não), o worker pula o estado DEGRADED, mas não se "recupera" sem
-mandar heartbeat (cenário 21).
+mandar heartbeat (cenário 20).
 
 ### Cenário 5 — Sobrecarga (backpressure)
 Semáforo `vagas` com valor inicial = capacidade. Comportamento configurável com `--espera-vaga`:
@@ -105,9 +115,9 @@ contar falha:
 * **o sistema é encerrado:** o encerramento não espera um trabalho longo. Na CLI e na GUI isso não acontece,
   porque os comandos rodam em ordem e a remoção termina antes. Só afeta quem usa a API com várias threads.
 
-O evento `IMPRESSORA_REMOVIDA` conta o que aconteceu: "terminou o trabalho atual antes de sair" ou "o
-trabalho atual foi interrompido: (motivo)". Quem informa isso é a própria thread da impressora
-(`ResultadoDaSaida`), com os mesmos dados que decidem o destino do trabalho. Teste: cenário 20.
+O evento `IMPRESSORA_REMOVIDA` diz se a remoção foi graciosa ou imediata. Se uma remoção graciosa foi
+interrompida, o motivo aparece no evento `TRABALHO_INTERROMPIDO`, registrado pela própria impressora logo
+antes. Teste: cenário 19.
 
 **Uma página confirmada pode voltar para a fila?** Não. Confirmar uma página e pedir uma interrupção usam a
 mesma trava (`Impressora::mutex`). Se o pedido chega antes, a página não conta. Se a confirmação chega
@@ -123,8 +133,7 @@ trava, e o pedido não encontra mais nada para interromper.
 | worker | `WORKER_FALHA_SIMULADA`, `WORKER_DEGRADADO`, `WORKER_OFFLINE`, `WORKER_RECUPERANDO`, `WORKER_RECUPERADO` | `printflow_worker_status`, `printflow_worker_failures_total`, `printflow_worker_recoveries_total`, `printflow_worker_heartbeat_age_seconds` |
 | sobrecarga | `FILA_CHEIA`, `TRABALHO_REJEITADO` | `printflow_jobs_rejected_total`, `printflow_spool_pending_jobs` |
 | DLQ | `TRABALHO_NA_DLQ`, `TRABALHO_REENVIADO` | `printflow_jobs_failed_total`, `printflow_dlq_size` |
-| exportação Prometheus | `SISTEMA` (origem "Prometheus"): início de uma sequência de falhas e recuperação | comando `config` (total de falhas) |
-| gravação do log | — (registrar um evento usaria o próprio log) | comando `config` (total de falhas) |
+| exportação Prometheus | `SISTEMA` (origem "Prometheus"): o início de cada sequência de falhas | — |
 
 ## 5. Validação das entradas
 
@@ -161,17 +170,21 @@ Por que esses limites?
 * **Nomes:** cada evento ocupa uma linha do log. Uma quebra de linha num nome criaria uma linha falsa.
 
 O núcleo confere tudo de novo: `PrintFlow` lança `std::invalid_argument` se a configuração for inválida,
-`criarProcesso` devolve 0 com o motivo, e `adicionarImpressora`/`adicionarWorker` devolvem 0. Na GUI, uma
-"Nova simulação" inválida é recusada **antes** de a atual ser encerrada. Teste: cenário 23.
+e `criarProcesso`, `adicionarImpressora` e `adicionarWorker` devolvem 0 (a CLI e a GUI mostram o motivo
+com as funções de `Validacao.hpp`). Na linha de comando, o texto é convertido em número no `main` e a
+faixa é conferida pelo construtor do `PrintFlow`; os dois erros saem com código 2. Na GUI, a nova
+simulação é criada e iniciada **antes** de a atual ser encerrada: se ela falhar, a atual continua.
+Testes: cenário 22 e o autoteste da GUI.
 
 ## 6. Log e arquivo do Prometheus
 
 * **Falha ao iniciar:** se o log ou o arquivo do Prometheus pedido não puder ser gravado, `iniciar()`
-  devolve `false` com o motivo e não cria nenhuma thread. A CLI mostra o erro e sai com código 3.
-* **Substituição segura:** a exportação grava um arquivo temporário (`<destino>.<número único>.tmp`),
-  confere a gravação e o fechamento e só então o renomeia para o destino. Se algo falhar, o arquivo
-  anterior fica como estava e o temporário é apagado. Exportações do mesmo `PrintFlow` acontecem uma por
-  vez. O final `.tmp` evita que coletores que só leem `*.prom` usem o temporário.
+  lança uma exceção com o motivo e não cria nenhuma thread. A CLI mostra o erro e sai com código 3.
+* **Substituição segura:** a exportação grava um arquivo temporário (`<destino>.tmp`), confere a gravação
+  e o fechamento e só então o renomeia para o destino. Se algo falhar, o arquivo anterior fica como estava
+  e o temporário é apagado. Exportações do mesmo `PrintFlow` acontecem uma por vez (`mutexArquivo`), então
+  o nome fixo do temporário não causa disputa. Dois `PrintFlow` exportando para o **mesmo** arquivo não são
+  suportados. O final `.tmp` evita que coletores que só leem `*.prom` usem o temporário.
 * **Diferença entre sistemas:** no Windows, a troca **falha** se outro programa estiver com o destino aberto
   sem permitir a substituição. O conteúdo anterior é mantido, e a próxima exportação periódica tenta de
   novo. No Linux, a troca funciona mesmo com o arquivo aberto, e quem já o abriu continua lendo a versão
@@ -179,9 +192,11 @@ O núcleo confere tudo de novo: `PrintFlow` lança `std::invalid_argument` se a 
   perder a última exportação.
 * **Programa fechado à força:** se isso ocorrer no meio de uma exportação, um `.tmp` pode ficar na pasta.
   Pode apagá-lo.
-* **Acentos no caminho (Windows):** caminhos de log e exportação com acentos podem falhar. Use só caracteres
-  ASCII. A falha vira uma mensagem de erro e não derruba o programa.
-* **Falhas periódicas:** só o início de cada sequência de falhas e a recuperação viram eventos, para não
-  inundar o log. O total aparece no comando `config`.
+* **Acentos no caminho (Windows):** o caminho do Prometheus é interpretado como UTF-8. Digitado na linha de
+  comando do Windows, um caminho com acentos chega em outra codificação: a exportação falha com uma
+  mensagem (código 3) e nenhum arquivo é criado. Use só caracteres ASCII nos caminhos.
+* **Falhas periódicas:** só o início de cada sequência de falhas vira evento, para não inundar o log.
+* **Falha no meio do log:** se a gravação do log falhar depois de aberto (por exemplo, disco cheio), o log
+  para de ser gravado e a simulação continua normalmente.
 
-Teste: cenário 24.
+Teste: cenário 23.

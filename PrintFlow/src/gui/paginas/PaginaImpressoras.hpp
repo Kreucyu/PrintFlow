@@ -1,15 +1,5 @@
 #pragma once
-// =============================================================================
-// PaginaImpressoras — lista, detalhes e administração das impressoras.
-//
-// Ações (todas existem no núcleo; nada foi inventado):
-//   adicionar        -> PrintFlow::adicionarImpressora
-//   remover          -> PrintFlow::removerImpressora(id, false)  interrompe na hora
-//   remover graciosa -> PrintFlow::removerImpressora(id, true)   termina o trabalho atual
-//   simular falha    -> PrintFlow::falharImpressora              interrompe (conta para a DLQ)
-//   reparar          -> PrintFlow::repararImpressora
-// Os métodos de ação são públicos: os botões e o autoteste usam os mesmos.
-// =============================================================================
+
 #include "gui/paginas/Pagina.hpp"
 
 class GraficoLinha;
@@ -28,10 +18,9 @@ public:
     int reparar(int idImpressora);
 
     Tabela* tabela() const { return lista; }
-    int idSelecionado() const;
 
 protected:
-    void atualizar(const PacoteDeEstado& pacote, const Historico& historico) override;
+    void atualizar(const PacoteDeEstado& pacote) override;
 
 private:
     void atualizarBotoes();
@@ -46,5 +35,4 @@ private:
     QPushButton* botaoGraciosa;
     QPushButton* botaoFalha;
     QPushButton* botaoReparar;
-    const Historico* historico = nullptr;  // pertence à JanelaPrincipal (vive mais que a página)
 };
