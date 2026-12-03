@@ -37,7 +37,7 @@ mecanismos de SO. Não há kernel, chamadas de sistema próprias nem acesso a ha
 |---|---|
 | contexto de hardware (PC, SP, registradores) | não tem: um trabalho não executa instruções |
 | espaço de endereçamento | não tem |
-| identificação (PID), estado, prioridade | id, estado (sem prioridade, como pede o checkpoint) |
+| identificação (PID), estado, prioridade | id, estado (sem prioridade, como pede a especificação) |
 | tempos/contabilidade | chegada, início, fim, espera acumulada |
 | criado e escalonado pelo SO | criado pelo Spooler e "escalonado" pelo Escalonador do simulador |
 
@@ -55,5 +55,5 @@ prazo. O efeito lógico é parecido: parar o que estava fazendo, salvar o progre
 ## 3. Assuntos da disciplina que NÃO aparecem (e tudo bem)
 
 Gerência de memória (paginação, segmentação, memória virtual), sistemas de arquivos, algoritmo do
-banqueiro, sistemas embarcados. Não fazem parte do problema de spooling do checkpoint, e forçá-los no
+banqueiro, sistemas embarcados. Não fazem parte do problema de spooling da especificação, e forçá-los no
 projeto só aumentaria a complexidade.

@@ -1,4 +1,4 @@
-# 07 · Métricas, observabilidade e validação do checkpoint
+# 07 · Métricas, observabilidade e validação dos tempos
 
 ## 1. O relógio da simulação
 
@@ -41,7 +41,7 @@ removida, porque é "da chegada ao fim".
 **Trabalho reenviado da DLQ:** o tempo que passou na DLQ não conta como espera (não estava PRONTO), mas
 conta no retorno (o trabalho continuava pendente para o usuário).
 
-## 3. Validação do checkpoint, passo a passo
+## 3. Validação dos tempos, passo a passo
 
 Cinco trabalhos chegam juntos (t = 0): J1 = 30, J2 = 2, J3 = 60, J4 = 4, J5 = 12 páginas.
 
@@ -88,7 +88,7 @@ Tempo total = 62 − 0 = **62**.
   de **0,03 a 0,15 s** no build MSYS2 e de **0,1 a 0,94 s** no build WinLibs, sempre dentro da tolerância.
   A diferença cresce a cada trabalho da mesma impressora (o atraso de acordar a thread se soma), por isso
   o tempo total é o número que mais se afasta.
-* **Nada foi forçado:** nenhum número do checkpoint está escrito no código do sistema; eles só aparecem
+* **Nada foi forçado:** nenhum número da especificação está escrito no código do sistema; eles só aparecem
   nos testes, como valor esperado.
 
 ### Comparação com SJF (só ilustração, `--sjf`)
@@ -101,7 +101,7 @@ Tempo total = 62 − 0 = **62**.
 | A+B, SJF | 2,4 | 16,6 | 37 |
 
 O SJF é melhor nas médias, mas pode deixar um trabalho grande esperando para sempre (starvation). Por
-isso o checkpoint pede FIFO, e o SJF fica só como modo experimental.
+isso a especificação pede FIFO, e o SJF fica só como modo experimental.
 
 ## 4. Observabilidade: eventos (logs) × métricas
 

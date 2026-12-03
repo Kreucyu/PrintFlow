@@ -13,7 +13,7 @@ pelos botões:
 
 | Passo do roteiro | Na GUI |
 |---|---|
-| 3. checkpoint | Impressoras > Adicionar (A 2 pág/s, B 1 pág/s); Trabalhos > Novo processo (`J1 30`, `J2 2`, `J3 60`, `J4 4`, `J5 12`); Dashboard e Trabalhos; Testes > cenário 15 |
+| 3. tempos esperados | Impressoras > Adicionar (A 2 pág/s, B 1 pág/s); Trabalhos > Novo processo (`J1 30`, `J2 2`, `J3 60`, `J4 4`, `J5 12`); Dashboard e Trabalhos; Testes > cenário 15 |
 | 4. semáforos | Spool: a ocupação é o semáforo `vagas`; a faixa mostra a ordem FIFO |
 | 6. interrupção | Impressoras > selecionar a que imprime > Remover; Spool mostra "faltam X" em laranja |
 | 7. workers | botão Demo; Workers > worker-2 > Simular falha (veja DEGRADED → OFFLINE) > Recuperar |
@@ -38,13 +38,13 @@ Executor, não a thread da tela (doc 14).
   workers; o Monitoramento só observa. Dizer quantas threads existem e onde cada uma dorme.
 * **Conceito:** threads, cliente-servidor, separação de responsabilidades.
 
-### 3. Primeira execução + checkpoint (4 min) · Integrante 1
+### 3. Primeira execução + tempos esperados (4 min) · Integrante 1
 * **Executar:**
   ```
   build\printflow.exe
   printflow> add-impressora A 2
   printflow> add-impressora B 1
-  printflow> processo Checkpoint J1:30 J2:2 J3:60 J4:4 J5:12
+  printflow> processo Exemplo J1:30 J2:2 J3:60 J4:4 J5:12
   printflow> monitor 8
   printflow> relatorio
   ```
@@ -85,7 +85,7 @@ Executor, não a thread da tela (doc 14).
   impressora, **só com as páginas que faltavam**.
 * **Explicar:** a remoção "acorda" a thread no meio da página (como uma interrupção de hardware); a página
   em andamento não conta; IMPRIMINDO → PRONTO; o trabalho volta para a frente (ordem de chegada).
-* **Conceito:** interrupções, estados, checkpoint por página.
+* **Conceito:** interrupções, estados, progresso salvo por página.
 
 ### 7. Workers, heartbeat e falhas (3 min) · Integrante 3
 * **Executar:**
@@ -115,7 +115,7 @@ Executor, não a thread da tela (doc 14).
   ids únicos e soma exata de páginas; o cenário 14 prova o encerramento sem threads presas.
 
 ### 10. Conclusão (1 min) · todos
-* O que foi cumprido do checkpoint (tabela do doc 01), as extensões e o que ficou de fora de propósito.
+* O que foi cumprido da especificação (tabela do doc 01), as extensões e o que ficou de fora de propósito.
 * Limitações honestas: simulador (não é um SO); relógio real com pequeno erro; "pelo menos uma vez".
 
 ---

@@ -15,8 +15,8 @@ olhar o código.**
 
 | Horário | Estudo | Arquivos / docs | Prática |
 |---|---|---|---|
-| 1h | Problema, checkpoint, arquitetura | docs 01, 02, 13; README | desenhar no papel o diagrama do doc 02 de memória |
-| 1h | O trabalho e seus estados; relógio; fórmulas | `TrabalhoImpressao.hpp`, `Relogio.hpp`, `Relatorio.hpp`, doc 07 §2-3 | calcular **à mão** os cenários A e B do checkpoint e conferir com `cenario 15` |
+| 1h | Problema, especificação, arquitetura | docs 01, 02, 13; README | desenhar no papel o diagrama do doc 02 de memória |
+| 1h | O trabalho e seus estados; relógio; fórmulas | `TrabalhoImpressao.hpp`, `Relogio.hpp`, `Relatorio.hpp`, doc 07 §2-3 | calcular **à mão** os cenários A e B da especificação e conferir com `cenario 15` |
 | 1h30 | O Spooler: fila, semáforos, mutex | `Spooler.hpp/.cpp`, doc 05 §2-3 | cada um explica `enviarTrabalho` linha a linha: onde é P, onde é V, onde é a região crítica |
 | 1h | O Escalonador | `Escalonador.hpp/.cpp`, doc 04 §1 | rodar `cenario 4` e explicar por que o pequeno termina antes sem quebrar FIFO |
 | 1h30 | A Impressora (thread, espera condicional, página por página) | `Impressora.hpp/.cpp` | rodar `cenario 1` e `cenario 3`; explicar `cv.wait` × `cv.wait_until` |

@@ -66,7 +66,7 @@ erros nos testes repetidos, não dá para garantir que não existam condições 
 | 4 | Impressora mais rápida | Lenta (1) cadastrada antes de Rapida (4) | a rápida pega o trabalho; grande→Rapida, pequeno→Lenta; o pequeno não é despachado antes | escolha × FIFO |
 | 5 | Adicionar impressora | A lenta + 6 trabalhos; B adicionada no meio | B entra e conclui trabalhos | gerenciamento dinâmico |
 | 6 | Remover impressora livre | A e B livres; remove B | B sai; nenhuma interrupção; A continua funcionando | ciclo de vida de thread |
-| 7 | Remover impressora ocupada | A imprime 10 pág; removida no meio; B adicionada | volta como PRONTO; `interrupcoes=1`, `falhas=0`; B imprime só o que faltava; total = 10 | interrupção, checkpoint |
+| 7 | Remover impressora ocupada | A imprime 10 pág; removida no meio; B adicionada | volta como PRONTO; `interrupcoes=1`, `falhas=0`; B imprime só o que faltava; total = 10 | interrupção, progresso salvo por página |
 | 8 | Todas indisponíveis | worker sem impressoras; 5 trabalhos | 5 continuam PRONTO na fila; nenhum perdido | espera sem busy waiting |
 | 9 | Recuperação | igual ao 8, depois adiciona "Nova" | todos concluídos, em ordem FIFO | variável de condição acorda o escalonador |
 | 10 | Falha de worker | worker-1 cai no meio da impressão e depois volta | DEGRADED antes de OFFLINE; trabalho volta com `falhas=1`; RECOVERING → ONLINE; 24 páginas exatas | heartbeat, timeout |
@@ -74,8 +74,8 @@ erros nos testes repetidos, não dá para garantir que não existam condições 
 | 12 | DLQ | 3 atolamentos seguidos (limite 3) e reenvio | vai para a DLQ com motivo e progresso; vaga liberada; reenvio conclui; 40 páginas exatas | DLQ, recuperação manual |
 | 13 | Concorrência | 8 processos × 10 trabalhos, 4 impressoras, com caos (adiciona, remove, falha) | 80/80 concluídos sem travar; ids únicos; páginas = soma pedida; spool vazio | ausência de deadlock e de corrida |
 | 14 | Encerramento | threads bloqueadas de 6 jeitos diferentes; chama `encerrar()` | termina em < 3 s; processos liberados; nada perdido; trabalho em impressão volta com progresso | encerramento seguro |
-| 15 | Checkpoint (determinístico) | simulação sem threads, cenários A e B | 25,0/35,8/54 e 6,8/23,8/62 **exatos**; J1→A, J2→B, J3→B, J4→A, J5→A | FIFO, fórmulas |
-| 16 | Checkpoint (threads reais) | o sistema completo, relógio 1 s = 50 ms | mesmos números com tolerância (±1 s médias, ±2 s total); mesma atribuição | implementação segue as regras |
+| 15 | Tempos esperados (determinístico) | simulação sem threads, cenários A e B | 25,0/35,8/54 e 6,8/23,8/62 **exatos**; J1→A, J2→B, J3→B, J4→A, J5→A | FIFO, fórmulas |
+| 16 | Tempos esperados (threads reais) | o sistema completo, relógio 1 s = 50 ms | mesmos números com tolerância (±1 s médias, ±2 s total); mesma atribuição | implementação segue as regras |
 | 17 | Encerramento com spool cheio | A: capacidade 3, 8 produtores e nenhuma impressora. B: 100 vezes, 8 threads enviando sem parar enquanto o `Spooler` encerra | A: os 5 bloqueados desistem em < 3 s com o motivo certo, os 3 aceitos ficam na fila e depois nada é aceito. B: a fila não cresce depois de `encerrar()` | semáforo, corte |
 | 18 | Encerramento sob carga | 20 rodadas com envios, conclusões, falhas, reparos e reenvios da DLQ, encerrando em momentos diferentes | trabalhos, ids, páginas, ocupação e processos consistentes em todas as rodadas | invariantes |
 | 19 | Ciclo de vida das threads | `encerrar()` durante uma remoção graciosa; 4 `encerrar()` ao mesmo tempo; worker que cai durante uma remoção graciosa | o encerramento interrompe a remoção e só termina depois que o trabalho volta à fila; todas as chamadas esperam o fim; progresso preservado | join, variável de condição |

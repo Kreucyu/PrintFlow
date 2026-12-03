@@ -436,22 +436,22 @@ void encerramentoSeguro(Verificacao& v) {
                 "o trabalho que estava imprimindo voltou para a fila com o progresso");
 }
 
-struct CasoDoCheckpoint {
+struct CasoDeReferencia {
     std::string nome;
     std::vector<ImpressoraSimulada> impressoras;
     std::vector<std::string> distribuicao;
     ResumoDeTempos esperado;
 };
 
-const std::vector<EntradaDeTrabalho> ENTRADAS_DO_CHECKPOINT = {
+const std::vector<EntradaDeTrabalho> ENTRADAS_DE_REFERENCIA = {
     {"J1", 30, 0.0}, {"J2", 2, 0.0}, {"J3", 60, 0.0}, {"J4", 4, 0.0}, {"J5", 12, 0.0}};
 
-const std::vector<CasoDoCheckpoint> CASOS_DO_CHECKPOINT = {
+const std::vector<CasoDeReferencia> CASOS_DE_REFERENCIA = {
     {"Cenário A: impressora A (2 pág/s)", {{"A", 2.0}}, {"A", "A", "A", "A", "A"}, {5, 25.0, 35.8, 54.0}},
     {"Cenário B: A (2 pág/s) e B (1 pág/s)", {{"A", 2.0}, {"B", 1.0}}, {"A", "B", "B", "A", "A"}, {5, 6.8, 23.8, 62.0}},
 };
 
-void compararComCheckpoint(Verificacao& v, std::vector<TrabalhoImpressao> trabalhos, const CasoDoCheckpoint& caso,
+void compararComReferencia(Verificacao& v, std::vector<TrabalhoImpressao> trabalhos, const CasoDeReferencia& caso,
                            double toleranciaNasMedias, double toleranciaNoTotal) {
     std::sort(trabalhos.begin(), trabalhos.end(),
               [](const TrabalhoImpressao& a, const TrabalhoImpressao& b) { return a.id < b.id; });
@@ -462,49 +462,49 @@ void compararComCheckpoint(Verificacao& v, std::vector<TrabalhoImpressao> trabal
     for (const TrabalhoImpressao& t : trabalhos) distribuicao.push_back(t.impressora);
     const auto comparar = [&](const std::string& nome, double medido, double esperado, double tolerancia) {
         v.verificar(proximo(medido, esperado, tolerancia),
-                    nome + ": " + decimal(medido, 2) + " s (checkpoint: " + decimal(esperado) + " s, diferença " +
+                    nome + ": " + decimal(medido, 2) + " s (esperado: " + decimal(esperado) + " s, diferença " +
                         decimal(std::fabs(medido - esperado), 2) + " s)");
     };
-    v.verificar(distribuicao == caso.distribuicao, "cada trabalho foi para a impressora prevista no checkpoint");
+    v.verificar(distribuicao == caso.distribuicao, "cada trabalho foi para a impressora esperada");
     comparar("espera média", resumo.esperaMedia, caso.esperado.esperaMedia, toleranciaNasMedias);
     comparar("retorno médio", resumo.retornoMedio, caso.esperado.retornoMedio, toleranciaNasMedias);
     comparar("tempo total", resumo.tempoTotal, caso.esperado.tempoTotal, toleranciaNoTotal);
 }
 
-void checkpointDeterministico(Verificacao& v) {
+void referenciaDeterministica(Verificacao& v) {
     v.info("Simulação de eventos discretos: o relógio salta de evento em evento, sem threads.");
     v.info("Usa as MESMAS regras do Escalonador (FIFO + impressora mais rápida) e as mesmas fórmulas.");
-    for (const CasoDoCheckpoint& caso : CASOS_DO_CHECKPOINT) {
+    for (const CasoDeReferencia& caso : CASOS_DE_REFERENCIA) {
         v.passo(caso.nome + " · FIFO · os 5 trabalhos chegam juntos em t = 0");
         const ResultadoDaSimulacao fifo =
-            simularDeterministico(ENTRADAS_DO_CHECKPOINT, caso.impressoras, PoliticaEscalonamento::FIFO);
-        compararComCheckpoint(v, fifo.trabalhos, caso, 1e-9, 1e-9);
+            simularDeterministico(ENTRADAS_DE_REFERENCIA, caso.impressoras, PoliticaEscalonamento::FIFO);
+        compararComReferencia(v, fifo.trabalhos, caso, 1e-9, 1e-9);
 
         const ResultadoDaSimulacao sjf =
-            simularDeterministico(ENTRADAS_DO_CHECKPOINT, caso.impressoras, PoliticaEscalonamento::SJF_EXPERIMENTAL);
+            simularDeterministico(ENTRADAS_DE_REFERENCIA, caso.impressoras, PoliticaEscalonamento::SJF_EXPERIMENTAL);
         v.info("só para comparar, com SJF: espera média " + segundos(sjf.resumo.esperaMedia) + ", retorno médio " +
                segundos(sjf.resumo.retornoMedio) + ", tempo total " + segundos(sjf.resumo.tempoTotal));
     }
     v.info("SJF reduz a espera média, mas um trabalho grande pode esperar para sempre se sempre chegarem");
-    v.info("trabalhos pequenos (starvation). Por isso o checkpoint usa FIFO.");
+    v.info("trabalhos pequenos (starvation). Por isso o padrão é FIFO.");
 }
 
-void checkpointComThreads(Verificacao& v) {
+void referenciaComThreads(Verificacao& v) {
     v.info("Agora com o sistema de verdade: threads, semáforos e relógio acelerado (1 s = 50 ms).");
     v.info("Tolerância: ±1 s nas médias e ±2 s no total (o SO acorda cada thread um pouco depois do prazo).");
-    for (const CasoDoCheckpoint& caso : CASOS_DO_CHECKPOINT) {
+    for (const CasoDeReferencia& caso : CASOS_DE_REFERENCIA) {
         v.passo(caso.nome + " · threads reais");
         SistemaDeTeste sistema(configuracaoDeTeste(50.0));
         for (const ImpressoraSimulada& impressora : caso.impressoras) {
             sistema.adicionarImpressora(impressora.nome, impressora.velocidade);
         }
         std::vector<PedidoDeImpressao> pedidos;
-        for (const EntradaDeTrabalho& entrada : ENTRADAS_DO_CHECKPOINT) {
+        for (const EntradaDeTrabalho& entrada : ENTRADAS_DE_REFERENCIA) {
             pedidos.push_back({entrada.arquivo, entrada.paginas});
         }
-        sistema.criarProcesso("Checkpoint", pedidos);
+        sistema.criarProcesso("Exemplo", pedidos);
         v.verificar(sistema.esperarConcluidos(5), "os 5 trabalhos foram concluídos");
-        compararComCheckpoint(v, sistema.foto().spooler.concluidos, caso, 1.0, 2.0);
+        compararComReferencia(v, sistema.foto().spooler.concluidos, caso, 1.0, 2.0);
     }
     v.info("O cenário 15 prova as regras com números exatos; este prova que as threads seguem as regras.");
 }
@@ -518,7 +518,7 @@ std::vector<Cenario> cenariosBasicos() {
         {4, "Impressora mais rápida", "regra de escolha da impressora sem quebrar FIFO", impressoraMaisRapida},
         {5, "Adicionar impressora rodando", "gerenciamento dinâmico, variável de condição", adicionarImpressoraRodando},
         {6, "Remover impressora livre", "ciclo de vida de thread (join antes de destruir)", removerImpressoraLivre},
-        {7, "Remover impressora ocupada", "interrupção, volta a PRONTO, checkpoint por página", removerImpressoraOcupada},
+        {7, "Remover impressora ocupada", "interrupção, volta a PRONTO, progresso salvo por página", removerImpressoraOcupada},
         {8, "Todas as impressoras indisponíveis", "trabalhos esperam sem perda, sem busy waiting", semImpressoras},
         {9, "Recuperação da fila", "o escalonador acorda quando surge impressora", recuperacaoDaFila},
         {10, "Falha de worker", "heartbeat, timeout, DEGRADED/OFFLINE/RECOVERING", falhaDeWorker},
@@ -526,8 +526,8 @@ std::vector<Cenario> cenariosBasicos() {
         {12, "Dead Letter Queue", "limite de falhas, DLQ, reenvio manual", deadLetterQueue},
         {13, "Concorrência (estresse)", "muitos produtores e consumidores, ausência de deadlock", concorrencia},
         {14, "Encerramento seguro", "acordar threads bloqueadas e fazer join", encerramentoSeguro},
-        {15, "Checkpoint (determinístico)", "FIFO, espera/retorno/tempo total exatos", checkpointDeterministico},
-        {16, "Checkpoint (threads reais)", "a implementação concorrente segue as regras", checkpointComThreads},
+        {15, "Tempos esperados (determinístico)", "FIFO, espera/retorno/tempo total exatos", referenciaDeterministica},
+        {16, "Tempos esperados (threads reais)", "a implementação concorrente segue as regras", referenciaComThreads},
     };
 }
 }
