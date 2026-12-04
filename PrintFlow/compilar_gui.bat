@@ -3,7 +3,7 @@ chcp 65001 >nul
 cd /d "%~dp0"
 if "%MSYS2%"=="" set MSYS2=C:\msys64
 if not exist "%MSYS2%\ucrt64\bin\g++.exe" (
-    echo MSYS2 UCRT64 nao encontrado em %MSYS2%. Veja os requisitos no README.md.
+    echo MSYS2 UCRT64 nao encontrado em %MSYS2%. Veja os requisitos no README.md da pasta acima.
     exit /b 1
 )
 set PATH=%MSYS2%\ucrt64\bin;%PATH%
